@@ -1,0 +1,16 @@
+{
+  "name": "Inmeten",
+  "short_name": "Inmeten",
+  "description": "Kozijnen inmeten bij renovatie: tekening met maatvoering, foto's en opmerkingen, ook zonder netwerk.",
+  "lang": "nl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#bf9b5f",
+  "icons": [
+    { "src": "img/icoon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "img/icoon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "img/icoon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
