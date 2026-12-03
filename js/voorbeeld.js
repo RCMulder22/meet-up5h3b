@@ -254,7 +254,7 @@
   }
   /** 0.6 (wens 16-18): kantoor schaalt de voorgevel, bereidt de achtergevel voor en geeft vrij; daarna meet de bouw in met een paar afwijkingen:
       A1 een TS erbij en een andere vulling, A2 een sprong in de onderzijde (Stretch deel), A3 vervalt, een nieuw kozijn op de voorgevel,
-      en de deur (K01) is gemeten 54 mm breder dan de tekening. Het project blijft op Vrijgegeven: Inmeten afronden doet de gebruiker zelf. */
+      en de deur (K01) is gemeten 54 mm breder dan de tekening. 1.0: dag 1 is een vaste opname (01-12); dag 2 (03-12) loopt nog: K02 verder gemeten, een algemene opmerking en het nieuwe zolderraam. */
   function keten06(I, p1, tGevel, kz, ka, p3) {
     var a1 = ka[0], a2 = ka[1], a3 = ka[2], ts2 = 'vb-o-000010', vul1 = 'vb-o-000011';
     function n(kid, oid) { return Lokaal.L.projecten[p1].kozijnen[kid].onderdelen[oid].n; }
@@ -266,6 +266,8 @@
         { wid: 'vb-ond-0021', soort: 'onderdeel', kozijn: a1, oid: 'vb-o-000021', onderdeel: 'Ventilatierooster', positie: '', vanaf: '', opm: 'zelfregelend', vx: 0.5, vy: 0.5, plek: 'glas', tek: true, basis: 0 }].concat(p3 ? [
         { wid: 'vb-ond-0022', soort: 'onderdeel', kozijn: p3, oid: 'vb-o-000022', onderdeel: 'TS', positie: '', vanaf: 'links', opm: '', f: 0.5, begin: '', eind: '', tek: true, basis: 0 },
         { wid: 'vb-ond-0023', soort: 'onderdeel', kozijn: p3, oid: 'vb-o-000023', onderdeel: 'Vulling', positie: '', vanaf: '', opm: '', vx: 0.25, vy: 0.5, vulling: 'Draaiend links', tek: true, basis: 0 }] : []));
+    }).then(function () {
+      return fases10(I, p1, tGevel, kz);
     }).then(function () {
       return I.projectVrijgeven(KAN, { id: p1 });
     }).then(function () {
@@ -281,7 +283,16 @@
       var k = Lokaal.L.projecten[p1].kozijnen[a2], r = Vorm.kader(k.pts), xm = (r[0] + r[2]) / 2, hoog = (r[3] - r[1]) * 0.27;
       return I.kozijnVorm(BOUW, { id: a2, geo: { soort: 'hoeken', hoeken: [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [xm, r[3]], [xm, r[3] - hoog], [r[0], r[3] - hoog]], bogen: {} } });
     }).then(function () {
-      // een kozijn dat niet op de tekening stond: op zolder, rechts van het dakraam
+      // 1.0: dag 1 rondt de bouw af (een vaste opname van 01-12), dag 2 (03-12) gaat verder op dag 1 en loopt nog
+      return I.opnameKlaar(BOUW, { id: p1, tijd: '2026-12-01T16:30:00' });
+    }).then(function (j) {
+      return I.opnameStart(BOUW, { id: p1, soort: 'verder', van: j.id, tijd: '2026-12-03T07:45:00' });
+    }).then(function () {
+      return I.opnameOpm(BOUW, { id: p1, tekst: 'Steiger aan de achterzijde staat er tot vrijdag. De zolder alleen via het dakluik (verzonnen voorbeeld).' });
+    }).then(function () {
+      return sync(BOUW, [V(kz[1], 'h_midden', '1504'), V(kz[1], 'h_rechts', '1501')]);
+    }).then(function () {
+      // dag 2: een kozijn dat niet op de tekening stond (Kozijn toevoegen op de bouw): op zolder, rechts van het dakraam
       var p = Lokaal.L.projecten[p1], ref = p.kozijnen[kz[kz.length - 1]], r = Vorm.kader(ref.pts), b = r[2] - r[0], x1 = r[2] + b * 0.3, y1 = r[1] + (r[3] - r[1]) * 0.1, y2 = r[3] - (r[3] - r[1]) * 0.15;
       return I.kozijnMaken(BOUW, { tekening: tGevel, geo: { soort: 'hoeken', hoeken: [[x1, y1], [x1 + b * 0.9, y1], [x1 + b * 0.9, y2], [x1, y2]], bogen: {} } });
     }).then(function (j) {
@@ -289,6 +300,14 @@
         V(j.id, 'b_boven', '905'), V(j.id, 'b_onder', '903'), V(j.id, 'h_links', '1272'), V(j.id, 'h_rechts', '1275'), V(j.id, 'materiaal', 'kunststof'),
         { wid: 'vb-opm-0014', soort: 'opmerking', kozijn: j.id, mid: 'vb-m-000014', tekst: 'Stond niet op de tekening: klein zolderraam naast het dakraam.' }]);
     });
+  }
+
+  /** 1.0 (wens 32): twee fases. Fase 1 (blauw) = de linkerhelft van de voorgevel, fase 2 (paars) = de hele achtergevel; de rest heeft nog geen fase. */
+  function fases10(I, p1, tGevel) {
+    var p = Lokaal.L.projecten[p1], tA = Object.keys(p.tekeningen).map(function (x) { return p.tekeningen[x]; }).filter(function (t) { return t.naam === 'Achtergevel'; })[0], tg = p.tekeningen[tGevel];
+    return I.faseringOpslaan(KAN, { id: p1, fasen: [{ id: 'Fvb00000001', naam: 'Fase 1', kleur: '#2f6fd0' }, { id: 'Fvb00000002', naam: 'Fase 2', kleur: '#8e44ad' }] })
+      .then(function () { return I.faseVlakken(KAN, { id: tGevel, vlakken: [{ id: 'Vvb00000001', fase: 'Fvb00000001', punten: [[0, 0], [tg.w * 0.5, 0], [tg.w * 0.5, tg.h], [0, tg.h]] }] }); })
+      .then(function () { return tA ? I.faseVlakken(KAN, { id: tA.id, vlakken: [{ id: 'Vvb00000002', fase: 'Fvb00000002', punten: [[tA.w * 0.05, tA.h * 0.05], [tA.w * 0.95, tA.h * 0.05], [tA.w * 0.95, tA.h * 0.95], [tA.w * 0.05, tA.h * 0.95]] }] }) : null; });
   }
 
   window.Voorbeeld = { laad: laad, gevelDxf: gevelDxf, zijgevelDxf: zijgevelDxf };

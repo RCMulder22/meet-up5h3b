@@ -26,6 +26,8 @@
     { naam: 'Enkele deur', items: [['Deur links', 'deur L'], ['Deur rechts', 'deur R'], ['Schuifdeel', 'schuifdeur']] },
     { naam: 'Dubbele deur', items: [['Dubbele deur links', 'dubbele deur, loopdeur L'], ['Dubbele deur rechts', 'dubbele deur, loopdeur R'], ['Schuifpui', 'schuifpui']] }
   ];
+  /** 1.0 wens 39: draait deze vulling (dan de keuze naar binnen / naar buiten)? Niet bij vast, paneel en schuivend. */
+  function draaitKeuze(s) { return !!s && ['Vast glas', 'Paneel', 'Geen', 'Schuifdeel', 'Schuifpui'].indexOf(s) < 0; }
   /** De categorie van een vulling (Vast, Enkel raam, ...), of ''. */
   function vulGroep(s) { var g = VULGROEPEN.filter(function (x) { return x.items.some(function (i) { return i[0] === s; }); })[0]; return g ? g.naam : ''; }
 
@@ -89,11 +91,17 @@
     return r;
   }
   function rond1(x) { return Math.round(x * 10) / 10; }
+  /** 1.0 wens 37: de draaihoek van een ovaal (graden, -90 tot 90; 0 = liggend/staand). Een hoek van (bijna) 0 wordt niet bewaard. */
+  function normHoek(h) { h = Number(h) || 0; if (!isFinite(h)) return 0; h = ((h + 90) % 180 + 180) % 180 - 90; return Math.abs(h) < 0.05 ? 0 : rond1(h); }
+  function metHoek(g, h) { var x = normHoek(h); if (x) g.hoek = x; return g; }
+  /** De halve breedte en hoogte van het kader om een (schuin) ovaal. */
+  function ellipsHalf(g) { var a = (Number(g.hoek) || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); return [Math.sqrt(g.rx * g.rx * c * c + g.ry * g.ry * s * s), Math.sqrt(g.rx * g.rx * s * s + g.ry * g.ry * c * c)]; }
   /** De omtrek (veelhoek) van een geo. */
   function omtrek(geo) {
     var r = [];
     if (geo.soort === 'ellips') {
-      for (var i = 0; i < ELLIPS_STAP; i++) { var a = 2 * Math.PI * i / ELLIPS_STAP; r.push([geo.c[0] + geo.rx * Math.cos(a), geo.c[1] + geo.ry * Math.sin(a)]); }
+      var dh = (Number(geo.hoek) || 0) * Math.PI / 180, ch = Math.cos(dh), sh = Math.sin(dh);   // 1.0 wens 37: een schuin ovaal (draaihoek in graden)
+      for (var i = 0; i < ELLIPS_STAP; i++) { var a = 2 * Math.PI * i / ELLIPS_STAP, ex = geo.rx * Math.cos(a), ey = geo.ry * Math.sin(a); r.push([geo.c[0] + ex * ch - ey * sh, geo.c[1] + ex * sh + ey * ch]); }
     } else {
       var h = geo.hoeken, b = geo.bogen || {}, nb = Object.keys(b).length, stap = Math.max(6, Math.min(BOOG_STAP, Math.floor((390 - h.length) / Math.max(1, nb))));
       h.forEach(function (p, j) {
@@ -111,7 +119,7 @@
   }
   /** De romp: het kader zonder de bogen (daarin liggen de plekken f, u, v). */
   function romp(geo) {
-    if (geo.soort === 'ellips') return [geo.c[0] - geo.rx, geo.c[1] - geo.ry, geo.c[0] + geo.rx, geo.c[1] + geo.ry];
+    if (geo.soort === 'ellips') { var e = ellipsHalf(geo); return [geo.c[0] - e[0], geo.c[1] - e[1], geo.c[0] + e[0], geo.c[1] + e[1]]; }
     return kader(geo.hoeken);
   }
   /** De geo van een kozijn; oude kozijnen (zonder geo) krijgen er een uit de punten. */
@@ -131,7 +139,7 @@
     return b[i] / (b[i] + r[3] - r[1]);
   }
   function verschuif(geo, dx, dy) {
-    if (geo.soort === 'ellips') return { soort: 'ellips', c: [geo.c[0] + dx, geo.c[1] + dy], rx: geo.rx, ry: geo.ry };
+    if (geo.soort === 'ellips') return metHoek({ soort: 'ellips', c: [geo.c[0] + dx, geo.c[1] + dy], rx: geo.rx, ry: geo.ry }, geo.hoek);
     return { soort: 'hoeken', hoeken: geo.hoeken.map(function (p) { return [p[0] + dx, p[1] + dy]; }), bogen: JSON.parse(JSON.stringify(geo.bogen || {})) };
   }
   /** Een geo controleren (uit het scherm of een bestand): geeft een schone kopie of gooit een fout. w, h = de maat van de tekening. */
@@ -143,6 +151,10 @@
       var cx = getal(g.c && g.c[0]), cy = getal(g.c && g.c[1]), rx = Math.abs(getal(g.rx)), ry = Math.abs(getal(g.ry));
       var x1 = binnen(cx - rx, w), x2 = binnen(cx + rx, w), y1 = binnen(cy - ry, h), y2 = binnen(cy + ry, h);
       if (x2 - x1 <= 0 || y2 - y1 <= 0) throw new Error('Het kozijn heeft geen breedte of hoogte.');
+      if (normHoek(g.hoek)) {   // 1.0 wens 37: een schuin ovaal: het midden binnen de tekening, de stralen zoals ze zijn
+        if (!(rx > 0 && ry > 0)) throw new Error('Het kozijn heeft geen breedte of hoogte.');
+        return metHoek({ soort: 'ellips', c: [binnen(cx, w), binnen(cy, h)], rx: rond1(rx), ry: rond1(ry) }, g.hoek);
+      }
       return { soort: 'ellips', c: [rond1((x1 + x2) / 2), rond1((y1 + y2) / 2)], rx: rond1((x2 - x1) / 2), ry: rond1((y2 - y1) / 2) };
     }
     if (g.soort !== 'hoeken' || !Array.isArray(g.hoeken)) throw new Error('De vorm van het kozijn klopt niet.');
@@ -295,15 +307,16 @@
 
   // ------------------------------------------------------------------ vulling: het teken in een vak (lijnen, scharnierzijde = de punt van de driehoek)
   /** Geeft { lijnen: [[[x,y],...]], gestippeld: bool, tekst } binnen kader r = [x1,y1,x2,y2]. */
-  function vulTeken(soort, r) {
+  function vulTeken(soort, r, draait) {
     var m = 0.08, w = r[2] - r[0], h = r[3] - r[1], x1 = r[0] + w * m, x2 = r[2] - w * m, y1 = r[1] + h * m, y2 = r[3] - h * m, xm = (x1 + x2) / 2, ym = (y1 + y2) / 2, l = [];
     var links = [[x2, y1], [x1, ym], [x2, y2]], rechts = [[x1, y1], [x2, ym], [x1, y2]], onder = [[x1, y1], [xm, y2], [x2, y1]], boven = [[x1, y2], [xm, y1], [x2, y2]];
     if (soort === 'Draaiend links' || soort === 'Deur links') l.push(links);
     if (soort === 'Draaiend rechts' || soort === 'Deur rechts') l.push(rechts);
-    if (soort === 'Draai-kiep links') l.push(links, onder);
-    if (soort === 'Draai-kiep rechts') l.push(rechts, onder);
-    if (soort === 'Valraam') l.push(onder);
-    if (soort === 'Klepraam') l.push(boven);
+    // 1.0 wens 41: kiep (ook het kiepdeel van draaikiep, en het valraam) = vanuit de twee onderhoeken naar het midden boven (de punt wijst omhoog); klep = andersom
+    if (soort === 'Draai-kiep links') l.push(links, boven);
+    if (soort === 'Draai-kiep rechts') l.push(rechts, boven);
+    if (soort === 'Valraam') l.push(boven);
+    if (soort === 'Klepraam') l.push(onder);
     if (soort === 'Schuifdeel') { var a = Math.min(w, h) * 0.12; l.push([[x1 + w * .15, ym], [x2 - w * .15, ym]], [[x2 - w * .15 - a, ym - a], [x2 - w * .15, ym], [x2 - w * .15 - a, ym + a]]); }
     if (soort === 'Paneel') for (var i = 1; i < 6; i++) { var t = i / 6; l.push([[x1 + (x2 - x1) * t, y1], [x1, y1 + (y2 - y1) * t]], [[x2 - (x2 - x1) * (1 - t), y2], [x2, y1 + (y2 - y1) * t]]); }
     // 0.8 wens 27: twee vleugels (stolp) of twee deuren naast elkaar: elk zijn teken naar zijn scharnierkant (buitenkant); de loopvleugel krijgt een kruk bij het midden
@@ -313,10 +326,10 @@
       l.push([[xm, y1 - h * m * 0.5], [xm, y2 + h * m * 0.5]], hl, hr);
       var kx = lr === 'L' ? xm - w * 0.05 : xm + w * 0.05, kh = h * 0.07;
       l.push([[kx, ym - kh], [kx, ym + kh]]);
-      if (/draai-kiep/.test(soort)) l.push(lr === 'L' ? [[x1, y1], [(x1 + xm) / 2, y2], [xm - w * 0.02, y1]] : [[xm + w * 0.02, y1], [(xm + x2) / 2, y2], [x2, y1]]);
+      if (/draai-kiep/.test(soort)) l.push(lr === 'L' ? [[x1, y2], [(x1 + xm) / 2, y1], [xm - w * 0.02, y2]] : [[xm + w * 0.02, y2], [(xm + x2) / 2, y1], [x2, y2]]);   // 1.0 wens 41: de punt omhoog
     }
     if (soort === 'Schuifpui') { var a2 = Math.min(w, h) * 0.1, xa = x1 + w * 0.08, xb = xm - w * 0.04; l.push([[xm, y1 - h * m * 0.5], [xm, y2 + h * m * 0.5]], [[xa, ym], [xb, ym]], [[xb - a2, ym - a2], [xb, ym], [xb - a2, ym + a2]]); }
-    return { lijnen: l, tekst: VULKORT[soort] || soort, deur: /^(Deur|Dubbele deur|Schuifpui)/.test(soort) };
+    return { lijnen: l, tekst: (VULKORT[soort] || soort) + (draait === 'binnen' ? ' bi' : draait === 'buiten' ? ' bu' : ''), deur: /^(Deur|Dubbele deur|Schuifpui)/.test(soort) };
   }
 
   // ------------------------------------------------------------------ alles van een kozijn in een keer, in de coordinaten van de tekening (of genormaliseerd)
@@ -390,7 +403,7 @@
   function spiegelAs(geo) { var r = romp(geo); return r[0] + r[2]; }
   function spiegelGeo(geo, as) {
     if (!geo) return geo;
-    if (geo.soort === 'ellips') return { soort: 'ellips', c: [geo.c[0], geo.c[1]], rx: geo.rx, ry: geo.ry };
+    if (geo.soort === 'ellips') return metHoek({ soort: 'ellips', c: [geo.c[0], geo.c[1]], rx: geo.rx, ry: geo.ry }, -(Number(geo.hoek) || 0));   // 1.0: gespiegeld draait een schuin ovaal de andere kant op
     if (as === undefined) as = spiegelAs(geo);
     return { soort: 'hoeken', hoeken: geo.hoeken.map(function (p) { return [r4(as - p[0]), p[1]]; }), bogen: JSON.parse(JSON.stringify(geo.bogen || {})) };
   }
@@ -676,7 +689,7 @@
     ROOSTERPLEKKEN: ROOSTERPLEKKEN, ROOSTERNAAM: ROOSTERNAAM, roosterVak: roosterVak,
     controleerMuur: controleerMuur, langeAs: langeAs, muurOud: muurOud, standaardMuur: standaardMuur, muurFrame: muurFrame, framePunt: framePunt, framePlek: framePlek,
     platIndeling: platIndeling, platVak: platVak, platLijn: platLijn, platMaat: platMaat,
-    spiegelNaam: spiegelNaam, spiegelGeo: spiegelGeo, spiegelOnderdeel: spiegelOnderdeel, spiegelKozijn: spiegelKozijn, zijde: zijde,
+    draaitKeuze: draaitKeuze, spiegelNaam: spiegelNaam, spiegelGeo: spiegelGeo, spiegelOnderdeel: spiegelOnderdeel, spiegelKozijn: spiegelKozijn, zijde: zijde,
     buitenNormaal: buitenNormaal, randRichting: randRichting, opschonen: opschonen, stretchGeheel: stretchGeheel, stretchDeel: stretchDeel, randStukken: randStukken, snap: snap,
     herrekenPlekken: herrekenPlekken, aanzichtVan: aanzichtVan, controleerAanzicht: controleerAanzicht, kruismaten: kruismaten,
     VULLINGEN: VULLINGEN, VULKORT: VULKORT, VULGROEPEN: VULGROEPEN, vulGroep: vulGroep, hoekPlekken: hoekPlekken, hoekSnap: hoekSnap,

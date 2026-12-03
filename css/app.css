@@ -746,3 +746,119 @@ h1 .fase { margin-left: 6px; font-size: 14px; }
 .tek-balk { gap: 4px 8px; }
 .balk-groep { padding-right: 8px; }
 @media print { .proj-kop-vak, .proj-kop { display: none !important; } }
+
+/* ------------------------------------------------------------------ 1.0: fases (wens 32) */
+.fase-chip { display: inline-flex; align-items: center; gap: 5px; margin-left: 6px; padding: 1px 8px 1px 4px; border: 1px solid var(--lijn); border-radius: 999px; font-size: 12px; white-space: nowrap; color: var(--tekst); background: var(--vlak); }
+.fase-chip i { width: 11px; height: 11px; border-radius: 3px; display: inline-block; background: transparent; border: 1px dashed var(--zacht); }
+.fase-chip:not(.geen) i { border: 0; }
+.fase-chip.hand { border-style: dashed; }
+.fase-som { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.fase-som .fase-chip { margin-left: 0; }
+.fase-knop i { width: 11px; height: 11px; border-radius: 3px; display: inline-block; margin-right: 5px; vertical-align: -1px; }
+.fase-kop { flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.fase-kop h2 { margin: 0; }
+.fase-raster { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; margin-top: 10px; }
+.fase-doek { position: relative; height: 74vh; min-height: 360px; background: var(--doek); border: 1px solid var(--lijn); border-radius: 6px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+.fase-doek canvas { display: block; width: 100%; height: 100%; }
+.fase-paneel { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.fase-paneel h2 { margin: 0; }
+.fase-lijst { display: flex; flex-direction: column; gap: 6px; }
+.fase-rij { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px; border: 1px solid var(--lijn); border-radius: 6px; }
+.fase-rij > input[type=text] { flex: 1 1 140px; }
+.fase-kop h2 .zacht, .opn-raster h3 .zacht, .opn-inhoud h3 .zacht { margin-left: 10px; font-weight: 400; font-size: 14px; }
+.fase-rij.actief { border-color: var(--goud); box-shadow: inset 3px 0 0 var(--goud); }
+.fase-rij input[type=text] { min-width: 0; width: 100%; padding: 6px 8px; }
+.fase-tel { text-align: center; }
+.fase-kleur { width: 26px; height: 26px; border-radius: 6px; border: 2px solid var(--vlak); box-shadow: 0 0 0 1px var(--lijn); cursor: pointer; padding: 0; }
+.fase-kleur.groot { width: 30px; height: 30px; }
+.fase-kleur.aan { box-shadow: 0 0 0 2px var(--tekst); }
+.fase-palet { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 6px; padding-top: 4px; }
+.fase-geen { padding: 8px; border-radius: 6px; }
+.kz-fase { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.kz-fase .fase-chip { margin-left: 0; }
+.bouw-fasefilter, .bouw-filter { margin: 8px 0; }
+@media (max-width: 1000px) { .fase-raster { grid-template-columns: minmax(0, 1fr); } .fase-doek { height: 60vh; } }
+
+/* ------------------------------------------------------------------ 1.0: de bouwomgeving (wens 30) */
+.bouw-scherm .proj-kop { flex-wrap: wrap; }
+.bouw-scherm .proj-tab { padding: 14px 16px; font-size: 16px; }
+.bouw-zicht .sub-tab { padding: 10px 16px; font-size: 15px; min-height: 44px; }
+.d3-doek.bouw-3d { height: 58vh; min-height: 300px; }
+.knop.groot { min-height: 52px; padding: 12px 20px; font-size: 16px; }
+.breed-knop { width: 100%; justify-content: center; }
+.bouw-kozijnen .kozijnlijst button { min-height: 56px; }
+.dag-regel { margin: 6px 0 10px; }
+.dag-kaart { margin: 8px 0 14px; }
+.dag-kaart h2 { margin-top: 0; }
+.bouw-dag { display: flex; flex-direction: column; gap: 14px; }
+.bouw-dag textarea { width: 100%; min-height: 80px; }
+.bouw-dag .blok h2 { margin-top: 0; }
+.dag-fotos { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; margin-top: 8px; }
+.dag-fotos .foto { position: relative; }
+.dag-fotos img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; display: block; }
+.dag-fotos .foto-weg { position: absolute; top: 4px; right: 4px; }
+.dag-fotoblok.sleep-erover { outline: 2px dashed var(--goud); }
+.eerlijk { margin: 10px 0; }
+.stappen { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 10px; }
+.stappen span { padding: 4px 12px; border-radius: 999px; border: 1px solid var(--lijn); color: var(--zacht); font-size: 13px; }
+.stappen span.aan { border-color: var(--goud); background: var(--goud); color: var(--op-goud); font-weight: 600; }
+.toevoeg-raster { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 18px; align-items: start; margin: 10px 0; }
+.toevoeg-voorbeeld { width: 150px; height: 190px; }
+.toevoeg-keus { margin-bottom: 12px; }
+.toevoeg-keus .knop { min-width: 56px; }
+.toevoeg-balk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 12px; margin: 8px 0; border: 1px solid var(--goud); border-radius: 6px; background: var(--let-bg); }
+.toevoeg-balk .stappen { margin: 0; }
+.plek-doek { position: relative; height: 56vh; min-height: 300px; background: var(--doek); border: 1px solid var(--lijn); border-radius: 6px; overflow: hidden; touch-action: none; margin: 8px 0; }
+.plek-doek canvas { display: block; width: 100%; height: 100%; }
+.plek-soort, .plek-tekeningen { margin: 10px 0; }
+.bouw-van { margin-left: 4px; }
+@media (max-width: 760px) {
+  .toevoeg-raster { grid-template-columns: minmax(0, 1fr); }
+  .toevoeg-voorbeeld { width: 120px; height: 150px; }
+  .bouw-scherm .proj-tabs { width: 100%; }
+  .bouw-scherm .proj-tab { flex: 1 1 0; justify-content: center; padding: 12px 6px; font-size: 15px; }
+  .bouw-scherm .proj-delen { width: 100%; }
+  .plek-doek { height: 50vh; }
+}
+
+/* ------------------------------------------------------------------ 1.0: tab Opname (kantoor) */
+.opn-raster { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 18px; align-items: start; margin-top: 10px; }
+.opn-raster h2 { margin-top: 0; }
+.opn-lijst { display: flex; flex-direction: column; gap: 6px; }
+.opn-item { text-align: left; display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border: 1px solid var(--lijn); border-radius: 6px; background: var(--vlak); color: var(--tekst); font: inherit; cursor: pointer; }
+.opn-item.actief { border-color: var(--goud); box-shadow: inset 3px 0 0 var(--goud); }
+.opn-st { display: inline-block; border-radius: 999px; padding: 1px 9px; font-size: 12px; font-weight: 600; }
+.opn-st.vast { background: var(--groen-bg); color: var(--groen); }
+.opn-st.bezig { background: var(--oranje-bg); color: var(--oranje); }
+.opn-inhoud { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.opn-kop h2 { margin: 0 0 4px; }
+.opn-tal { margin-top: 8px; }
+.opn-gevels .kaart { cursor: default; }
+.opn-gevels canvas { cursor: pointer; }
+.opn-legenda i { border-radius: 2px; }
+.d3-doek.opn-3d { height: 46vh; min-height: 280px; }
+.opn-cat { border: 1px solid; border-radius: 999px; padding: 1px 8px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.opn-alleen-lezen { margin-bottom: 8px; }
+@media (max-width: 900px) { .opn-raster { grid-template-columns: minmax(0, 1fr); } }
+
+/* ------------------------------------------------------------------ 1.0: wens 40, de ondergrond lichter */
+.og-vak { position: absolute; left: 10px; bottom: 10px; background: var(--vlak); border: 1px solid var(--lijn); border-radius: 999px; padding: 4px 12px; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
+.og-schuif { display: flex; align-items: center; gap: 8px; margin: 0; }
+.og-schuif input[type=range] { width: 120px; }
+.og-waarde { min-width: 38px; text-align: right; }
+@media (max-width: 760px) { .og-schuif input[type=range] { width: 90px; } }
+@media print { .og-vak { display: none !important; } }
+
+/* 1.0 wens 48: tab Opname als kaarten per opname */
+.opn-vrij { align-items: center; }
+.opn-kaarten { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; margin-top: 8px; }
+.opn-kaart { display: flex; flex-direction: column; justify-content: flex-start; gap: 6px; text-align: left; font: inherit; color: var(--tekst); cursor: pointer; }
+.opn-tal-kort { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; }
+.opn-kaart-opm { color: var(--zacht); font-style: italic; }
+.opn-mini-fotos { display: flex; gap: 6px; }
+.opn-mini-fotos img { width: 56px; height: 42px; object-fit: cover; border-radius: 4px; }
+.d3-doek.opn-3d-voor { margin-top: 6px; }
+
+/* 1.0 (50): vegen, knijpen en het wiel op een tekenvlak of 3D nemen de pagina niet mee */
+.d3-doek, .tek-doek, .fase-doek, .plek-doek { overscroll-behavior: contain; touch-action: none; }
+
