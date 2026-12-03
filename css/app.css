@@ -897,3 +897,13 @@ h1 .fase { margin-left: 6px; font-size: 14px; }
   .kz-tek-vak, .kz-tek-deel { align-items: stretch; overflow-x: auto; max-width: 100%; }
   .kz-tek-vak .kz-tek { max-width: none; margin: 0 auto; }
 }
+
+/* 1.1 (wens 45): alle gevels onder elkaar, elk in een eigen veld, met een gedeelde knoppenbalk */
+.alle-balk { position: sticky; top: 122px; z-index: 15; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 8px; margin: 8px 0 12px; background: var(--vlak); border: 1px solid var(--lijn); border-radius: 6px; }
+.alle-balk select { min-height: 36px; width: auto; max-width: 260px; }
+.alle-gekozen { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.alle-veld { margin: 0 0 18px; scroll-margin-top: 190px; }
+.alle-kop { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 6px; }
+.alle-volg { display: inline-flex; width: 26px; height: 26px; border-radius: 50%; align-items: center; justify-content: center; background: var(--goud); color: var(--op-goud); font-weight: 700; font-size: 14px; }
+.alle-doek { height: 420px; border: 1px solid var(--lijn); border-radius: 6px; touch-action: pan-y; overscroll-behavior: auto; }
+@media (max-width: 760px) { .alle-balk { position: static; } .alle-veld { scroll-margin-top: 80px; } }
