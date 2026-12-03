@@ -68,12 +68,37 @@
       }
     });
     if (plat && kp.nulpunt) { r.nulpunt = punt(kp.nulpunt, w, h); if (!r.nulpunt && streng) mis('Het nulpunt klopt niet.'); }
+    if (plat && kp.laag) {   // 0.9: de bouwlaag van een plattegrond: naam en peil in mm
+      var lg = controleerLaag(kp.laag);
+      if (lg) r.laag = lg; else mis('Een laag heeft een naam (hooguit 40 tekens) en een peil in mm (een heel getal, bv. 0 of 3000).');
+    }
     if (kp.schaalVan && isNr(kp.schaalVan) && !plat) r.schaalVan = String(kp.schaalVan);   // de schaal van deze gevel kwam uit deze koppeling
     if (!plat) delete r.nulpunt;
     return r;
   }
-  /** Leeg = geen nummer, geen lijnen en geen nulpunt. */
-  function leeg(kp) { return !kp || (!kp.nr && !(kp.lijnen || []).length && !kp.nulpunt); }
+  /** Leeg = geen nummer, geen lijnen, geen nulpunt en geen laag. */
+  function leeg(kp) { return !kp || (!kp.nr && !(kp.lijnen || []).length && !kp.nulpunt && !kp.laag); }
+  /** 0.9: een laag nakijken: { naam, peil } of null. */
+  function controleerLaag(x) {
+    if (!x || typeof x !== 'object') return null;
+    var naam = String(x.naam === undefined || x.naam === null ? '' : x.naam).replace(/[\u0000-\u001f]/g, ' ').trim();
+    var pt = String(x.peil === undefined || x.peil === null ? '0' : x.peil).replace(/\s/g, '').replace(',', '.'), peil = Number(pt);
+    if (!naam || naam.length > 40 || pt === '' || !isFinite(peil) || Math.abs(peil) > 200000) return null;
+    return { naam: naam, peil: Math.round(peil) };
+  }
+  /** 0.9: de laag van een tekening (alleen een plattegrond), of null. */
+  function laagVan(t) { return t && t.gebruik === 'plattegrond' && t.kp && t.kp.laag ? t.kp.laag : null; }
+  /** 0.9: het peil (mm) van de vloer van een plattegrond: het peil van zijn laag, anders 0. */
+  function peilVan(t) { var l = laagVan(t); return l ? Number(l.peil) || 0 : 0; }
+  /** 0.9: de lagen van een project, op peil gesorteerd: [{ naam, peil, tid, lo, hi }]; hi = het peil van de volgende laag (de bovenste: Infinity). */
+  function lagen(tekeningen) {
+    var l = (tekeningen || []).filter(function (t) { return t && !t.weg && laagVan(t); }).map(function (t) { return { naam: t.kp.laag.naam, peil: Number(t.kp.laag.peil) || 0, tid: t.id }; });
+    l.sort(function (a, b) { return a.peil - b.peil || (a.naam < b.naam ? -1 : a.naam > b.naam ? 1 : 0); });
+    l.forEach(function (x, i) { x.lo = x.peil; var j = i + 1; while (j < l.length && l[j].peil === x.peil) j++; x.hi = j < l.length ? l[j].peil : Infinity; });
+    return l;
+  }
+  /** 0.9: de hoogte van een kozijn uit een plattegrond zolang er geen hoogte gemeten is (ontwerp 0.9, keuze 4). */
+  var HOOGTE_PLAT = 2100;
 
   // ------------------------------------------------------------------ welk kozijn bij welke lijn
   /** De koppellijn van een gevel waar het midden van het kozijn boven of onder ligt; ligt het ernaast, dan de dichtstbijzijnde. Geeft de lijn of null. */
@@ -247,9 +272,11 @@
       var pk = t.gebruik === 'plattegrond' ? plekPlattegrond(k, t, n0, schaalPlat(t)) : plekGevel(k, t, perNr);
       if (pk) plekken[k.id] = pk;
     });
+    // 0.9: elke plattegrond met een schaal ligt plat op het peil van zijn laag (zelfde opzet van de bladen, V70)
+    var vloeren = tekeningen.filter(function (t) { return t && !t.weg && t.gebruik === 'plattegrond' && schaalPlat(t); }).map(function (t) { return { t: t, sp: schaalPlat(t), peil: peilVan(t), laag: laagVan(t) }; });
     var model = { nulpunt: { tekening: tekNaam(nulTek), tekening_id: nulTek.id, punt_tekening: [rond(n0[0], 2), rond(n0[1], 2)], gekozen: eigenNul, x: 0, y: 0, z: 0 },
       eenheid: 'mm', assen: { x: 'naar rechts in de plattegrond', y: 'diep: naar boven in de plattegrond', z: 'omhoog' },
-      gevels: gevels, referenties: referenties, kozijnen: plekken, perNr: perNr, nulTek: nulTek, n0: n0, platSchaal: platSchaal };
+      gevels: gevels, referenties: referenties, kozijnen: plekken, perNr: perNr, nulTek: nulTek, n0: n0, platSchaal: platSchaal, vloeren: vloeren, lagen: lagen(tekeningen) };
     return { model: model, meldingen: meldingen, controles: controles, paren: gevels.map(function (g) { return g.nr; }) };
   }
   function gemetenVan(k) { try { return O() ? O().gemeten(k) : { b: null, h: null }; } catch (e) { return { b: null, h: null }; } }
@@ -266,16 +293,20 @@
     var pts = (k.pts && k.pts.length >= 3 ? k.pts : V().omtrek(g)).map(function (q) { return naarXyz(P, q[0], q[1]); });
     return maakPlek(l.nr, t, lo, r, b, h, m.b !== null && m.b !== undefined && m.h !== null && m.h !== undefined ? 'gemeten' : (m.b !== null && m.b !== undefined) || (m.h !== null && m.h !== undefined) ? 'deels gemeten' : 'tekening', pts);
   }
-  /** Een kozijn uit de plattegrond (met een buitenzijde, 0.7): linksonder op peil 0 aan de buitenkant van de muur; de hoogte alleen als hij gemeten is. */
+  /** Een kozijn uit de plattegrond (met een buitenzijde, 0.7): linksonder aan de buitenkant van de muur, op het peil van de laag van die plattegrond (0.9, anders 0).
+      De hoogte: gemeten, anders 2100 (0.9, ontwerp keuze 4; hoogte_aangenomen = true). */
   function plekPlattegrond(k, t, n0, sp) {
     if (!k.muur || !sp) return null;
     var F = V().muurFrame(k);
     if (!F) return null;
-    var tb = F.t0 + F.D, a = [F.u[0] * F.s0 + F.n[0] * tb, F.u[1] * F.s0 + F.n[1] * tb], b = [F.u[0] * (F.s0 + F.L) + F.n[0] * tb, F.u[1] * (F.s0 + F.L) + F.n[1] * tb];
-    function xy(q) { return [(q[0] - n0[0]) * sp.x, (n0[1] - q[1]) * sp.y, 0]; }
+    var tb = F.t0 + F.D, a = [F.u[0] * F.s0 + F.n[0] * tb, F.u[1] * F.s0 + F.n[1] * tb], b = [F.u[0] * (F.s0 + F.L) + F.n[0] * tb, F.u[1] * (F.s0 + F.L) + F.n[1] * tb], z0 = peilVan(t);
+    function xy(q) { return [(q[0] - n0[0]) * sp.x, (n0[1] - q[1]) * sp.y, z0]; }
     var lo = xy(a), ro = xy(b), dx = ro[0] - lo[0], dy = ro[1] - lo[1], d = Math.hypot(dx, dy) || 1;
     var m = gemetenVan(k), br = m.b !== null && m.b !== undefined ? m.b : d, h = m.h !== null && m.h !== undefined ? m.h : null;
-    return maakPlek(null, t, lo, [dx / d, dy / d], br, h, m.b !== null && m.b !== undefined ? (h !== null ? 'gemeten' : 'deels gemeten') : 'tekening', null);
+    var pk = maakPlek(null, t, lo, [dx / d, dy / d], br, h === null ? HOOGTE_PLAT : h, m.b !== null && m.b !== undefined ? (h !== null ? 'gemeten' : 'deels gemeten') : 'tekening', null);
+    pk.hoogte_aangenomen = h === null;
+    var lg = laagVan(t); pk.laag = lg ? { naam: lg.naam, peil: lg.peil } : null;
+    return pk;
   }
   function maakPlek(nr, t, lo, r, b, h, bron, omtrek) {
     var bu = [r[1], -r[0]], ro = [lo[0] + r[0] * b, lo[1] + r[1] * b, lo[2]];
@@ -333,8 +364,8 @@
   var STANDEN = { boven: [0, 90], voor: [0, 0], schuin: [-35, 32] };
 
   window.Koppel = {
-    RE_NR: RE_NR, GRENS_PCT: GRENS_PCT, MAX_LIJNEN: MAX_LIJNEN, STANDEN: STANDEN,
-    nrVan: nrVan, controleerKp: controleerKp, leeg: leeg, lijnVanKozijn: lijnVanKozijn, nrVanKozijn: nrVanKozijn,
+    RE_NR: RE_NR, GRENS_PCT: GRENS_PCT, MAX_LIJNEN: MAX_LIJNEN, STANDEN: STANDEN, HOOGTE_PLAT: HOOGTE_PLAT,
+    nrVan: nrVan, controleerKp: controleerKp, leeg: leeg, controleerLaag: controleerLaag, laagVan: laagVan, peilVan: peilVan, lagen: lagen, lijnVanKozijn: lijnVanKozijn, nrVanKozijn: nrVanKozijn,
     lengteVan: lengteVan, polylijn: polylijn, opLijn: opLijn, naarXyz: naarXyz, naarGevel: naarGevel,
     verzamel: verzamel, bereken: bereken, exportBlok: exportBlok, plekExport: plekExport, schaalUitKoppeling: schaalUitKoppeling, kijk: kijk
   };

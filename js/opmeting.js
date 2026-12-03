@@ -66,6 +66,7 @@
       return y;
     });
     if (x.kp !== undefined) r.kp = x.kp === null || x.kp === '' ? null : String(x.kp).substring(0, 12);   // 0.8: het koppelnummer bij het vrijgeven (na de onderdelen, zoals zetVoor)
+    if (x.fase !== undefined) r.fase = x.fase === null || x.fase === '' ? null : String(x.fase).substring(0, 40);   // 0.9: de fase bij het vrijgeven
     return r;
   }
   /** Bij het delen: welke 'voor' blijft staan. De nieuwste (volgnummer: de tijd in microseconden, altijd oplopend; daarna id) wint; nooit een botsing. */
@@ -353,7 +354,9 @@
         opmerkingen: k.opmerkingen.map(function (o) { return o.tekst; }), fotos: k.fotos.filter(function (f) { return f.bestand; }).map(function (f) { return { bestand: f.bestand, soort: f.soort || '', notitie: f.notitie || '' }; }),
         afwijkingen: afwijkingen(k, t, mm).map(function (a) { return a.tekst; }),
         // 0.8: het koppelnummer (de koppellijn van zijn gevel) en de plek in 3D (null zonder koppeling)
-        koppel: KP && !plat ? KP.nrVanKozijn(k, t) : null, plek3d: KP ? KP.plekExport(kres, k.id) : null
+        koppel: KP && !plat ? KP.nrVanKozijn(k, t) : null, plek3d: KP ? KP.plekExport(kres, k.id) : null,
+        // 0.9: de laag van zijn plattegrond en de fase (nog geen scherm)
+        laag: plat && t.kp && t.kp.laag ? { naam: t.kp.laag.naam, peil: t.kp.laag.peil } : null, fase: k.fase || null
       };
     });
     var blok = KP ? KP.exportBlok(kres) : null;
@@ -363,7 +366,7 @@
         ' Blok model (alleen als gevels en plattegrond gekoppeld zijn): x naar rechts, y diep, z omhoog, mm, vanaf het nulpunt; per kozijn plek3d.',
       project: { werknummer: p.werknummer, adres: p.adres, omschrijving: p.omschrijving || '', fase: p.fase || 'voorbereiding', vrijgegeven: p.vrijgegeven || null, ingemeten: p.ingemeten || null },
       instellingen: { afwijking_mm: mm, zijde_compleet: opt.zijdeRegel || 'een' },
-      tekeningen: z.tekeningen.map(function (t) { return { id: t.id, naam: t.naam, gebruik: t.gebruik === 'plattegrond' ? 'plattegrond' : 'gevel', schaal_mm_per_eenheid: t.schaal ? { x: t.schaal.x, y: t.schaal.y } : null, breedte_mm: t.schaal ? Math.round(t.w * t.schaal.x) : null, hoogte_mm: t.schaal ? Math.round(t.h * t.schaal.y) : null }; }),
+      tekeningen: z.tekeningen.map(function (t) { return { id: t.id, naam: t.naam, gebruik: t.gebruik === 'plattegrond' ? 'plattegrond' : 'gevel', schaal_mm_per_eenheid: t.schaal ? { x: t.schaal.x, y: t.schaal.y } : null, breedte_mm: t.schaal ? Math.round(t.w * t.schaal.x) : null, hoogte_mm: t.schaal ? Math.round(t.h * t.schaal.y) : null, laag: t.gebruik === 'plattegrond' && t.kp && t.kp.laag ? { naam: t.kp.laag.naam, peil: t.kp.laag.peil } : null }; }),
       aantallen: { kozijnen: kozijnen.length, voorbereid: kozijnen.filter(function (x) { return x.status === 'voorbereid'; }).length, nieuw: kozijnen.filter(function (x) { return x.status === 'nieuw'; }).length,
         vervalt: kozijnen.filter(function (x) { return x.status === 'vervalt'; }).length, met_afwijking: kozijnen.filter(function (x) { return x.afwijkingen.length; }).length },
       kozijnen: kozijnen

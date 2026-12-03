@@ -84,6 +84,21 @@
     g.fillText('PLATTEGROND BEGANE GROND - verzonnen voorbeeld', 150, 1180);
     return canvasBlob(c, 'image/png');
   }
+  /** 0.9: de plattegrond van de verdieping (zelfde opzet van het blad als de begane grond), met een binnenwand en een binnendeur. */
+  function verdiepingPng() {
+    var c = document.createElement('canvas'); c.width = 2000; c.height = 1300;
+    var g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, 2000, 1300);
+    g.strokeStyle = '#000'; g.lineWidth = 14;
+    g.strokeRect(150, 150, 1700, 950);
+    g.lineWidth = 10; g.beginPath(); g.moveTo(1000, 150); g.lineTo(1000, 1100); g.moveTo(150, 650); g.lineTo(1000, 650); g.stroke();
+    [[989, 300, 22, 160]].forEach(function (r) { g.fillStyle = '#fff'; g.fillRect(r[0] - 4, r[1], r[2] + 8, r[3]); g.lineWidth = 3; g.strokeRect(r[0], r[1], r[2], r[3]); });
+    [[330, 140, 360, 22], [1150, 140, 300, 22], [450, 1090, 260, 22], [1300, 1090, 300, 22]].forEach(function (r) { g.fillStyle = '#fff'; g.fillRect(r[0], r[1] - 4, r[2], r[3] + 8); g.lineWidth = 3; g.strokeRect(r[0], r[1], r[2], r[3]); });
+    g.fillStyle = '#000'; g.font = '37px Arial, sans-serif'; g.textBaseline = 'top';
+    g.fillText('slaapkamer 1', 380, 350); g.fillText('slaapkamer 2', 380, 850); g.fillText('badkamer', 1300, 600);
+    g.fillText('PLATTEGROND 1E VERDIEPING - verzonnen voorbeeld', 150, 1180);
+    return canvasBlob(c, 'image/png');
+  }
   /** Een verzonnen achtergevel als PNG (in de pc-versie een PDF): 842 x 595 punten, 2 x zo groot getekend. */
   var ACHTER_S = 2;
   function achtergevelPng() {
@@ -224,7 +239,18 @@
       .then(function () { return I.koppelOpslaan(KAN, { id: tPlat, lijnen: [{ nr: '1', punten: [[150, 1100], [1850, 1100]] }, { nr: '2', punten: ZIJ_LIJN }, { nr: '3', punten: [[1850, 150], [150, 150]] }] }); })
       .then(function () { return I.koppelOpslaan(KAN, { id: tGevel, nr: '1', lijnen: [{ nr: '1', p1: [500, 9000], p2: [9500, 9000], hoogte: 0 }] }); })
       .then(function () { var a = zijTek(0, 0), b = zijTek(Math.round(zijLengte()), 0); return I.koppelOpslaan(KAN, { id: tZij, nr: '2', lijnen: [{ nr: '2', p1: a, p2: b, hoogte: 0 }] }); })
-      .then(function () { return I.koppelOpslaan(KAN, { id: tAchter, nr: '3', lijnen: [{ nr: '3', p1: [60 * s, (595 - 80) * s], p2: [780 * s, (595 - 80) * s], hoogte: 0 }] }); });
+      .then(function () { return I.koppelOpslaan(KAN, { id: tAchter, nr: '3', lijnen: [{ nr: '3', p1: [60 * s, (595 - 80) * s], p2: [780 * s, (595 - 80) * s], hoogte: 0 }] }); })
+      .then(function () { return lagen09(I, p1, tPlat); });
+  }
+  /** 0.9: twee lagen. De begane grond (peil 0) en de verdieping (peil 3000) op een eigen blad met dezelfde opzet; op de verdieping een binnendeur B1. */
+  function lagen09(I, p1, tPlat) {
+    var tVer;
+    return I.koppelOpslaan(KAN, { id: tPlat, laag: { naam: 'begane grond', peil: 0 } })
+      .then(function () { return verdiepingPng(); })
+      .then(function (b) { return I.tekeningInladen(KAN, p1, b, 'Plattegrond verdieping.png', 'plattegrond'); })
+      .then(function (u) { tVer = u.ids[0]; return I.tekeningSchaal(KAN, { id: tVer, x: PLAT_MM, y: PLAT_MM }); })
+      .then(function () { return I.koppelOpslaan(KAN, { id: tVer, laag: { naam: '1e verdieping', peil: 3000 } }); })
+      .then(function () { return I.kozijnMaken(KAN, { tekening: tVer, merk: 'B1', vorm: 'rechthoek', pts: rhPts(989, 300, 1011, 460) }); });
   }
   /** 0.6 (wens 16-18): kantoor schaalt de voorgevel, bereidt de achtergevel voor en geeft vrij; daarna meet de bouw in met een paar afwijkingen:
       A1 een TS erbij en een andere vulling, A2 een sprong in de onderzijde (Stretch deel), A3 vervalt, een nieuw kozijn op de voorgevel,
