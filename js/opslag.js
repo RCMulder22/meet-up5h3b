@@ -11,7 +11,7 @@
 'use strict';
 (function () {
   var M = window.Maten, V = window.Vorm, O = window.Opmeting, K = window.Koppel, F = window.Fase, OP = window.Opname;
-  var VERSIE = '1.0', FORMAAT = 1;
+  var VERSIE = '1.1', FORMAAT = 1;
   var KAN = 'KAN', BOUW = 'BOUW';
   var RE_ID = /^[A-Za-z0-9_\-]{6,64}$/;
   var RE_WERK = /^[A-Za-z0-9][A-Za-z0-9\-_.\/ ]{0,29}$/;
@@ -249,7 +249,8 @@
       // 0.6: de vaste kopie van kantoor, nieuw op de bouw, vervalt; 1.0: door wie en wanneer op de bouw toegevoegd
       voor: k.voor ? kloon(k.voor) : null, bouw: !!k.bouw, vv: k.vv && k.vv.aan ? { aan: true, opm: k.vv.opm || '', t: k.vv.t || '', rol: k.vv.rol || '' } : null,
       bouwVan: k.bouw && k.bouwVan ? { door: k.bouwVan.door || '', tijd: k.bouwVan.tijd || '' } : null,
-      wasMerk: Array.isArray(k.wasMerk) && k.wasMerk.length ? k.wasMerk.slice() : null   // 1.0 wens 43
+      wasMerk: Array.isArray(k.wasMerk) && k.wasMerk.length ? k.wasMerk.slice() : null,   // 1.0 wens 43
+      spraak: k.spraak ? kloon(window.Spraak.lijst(k.spraak)) : []   // 1.1 wens 49: de ingesproken teksten (alleen lezen; telt niet mee voor de stand)
     };
   }
   function kozijnMetStatus(k, c) {
@@ -258,6 +259,8 @@
     z.actief = Object.keys(m.actief).sort(); z.los = m.los;
     return z;
   }
+  /** 1.1: is dit het voorbeeldproject (verzonnen gegevens, 99101 of 99102 uit voorbeeld.js)? Het scherm verbergt het tot de schakelaar Voorbeeldproject tonen aan staat. */
+  function isVoorbeeld(p) { return !!p.voorbeeld || ((p.info.werknummer === '99101' || p.info.werknummer === '99102') && /\(verzonnen voorbeeld\)/.test(p.info.omschrijving || '')); }
   function actieveKozijnen(p) { return Object.keys(p.kozijnen).map(function (k) { return p.kozijnen[k]; }).filter(function (k) { return !k.weg; }); }
   function standVoor(rol) {
     var c = compleet(), h = herkenning();
@@ -270,7 +273,7 @@
         return { id: p.id, werknummer: p.info.werknummer, adres: p.info.adres, omschrijving: p.info.omschrijving, archief: !!p.info.archief,
           tekeningen: Object.keys(p.tekeningen).filter(function (t) { return !p.tekeningen[t].weg; }).length, kozijnen: kz.length,
           rood: tel.rood, oranje: tel.oranje, groen: tel.groen, gemaakt: p.gemaakt, gedeeld: p.gedeeld || null, ingelezen: p.ingelezen || null,
-          fase: fase(p), vrijgegeven: p.fase && p.fase.vrijT || null, ingemeten: p.fase && p.fase.klaarT || null };
+          fase: fase(p), vrijgegeven: p.fase && p.fase.vrijT || null, ingemeten: p.fase && p.fase.klaarT || null, voorbeeld: isVoorbeeld(p) };
       });
     return {
       versie: VERSIE, rol: rol, rolNaam: rolNaam(rol), proef: false, servertijd: nuIso(), projecten: projecten,
@@ -280,7 +283,7 @@
     };
   }
   /** 0.8: de koppeling van een tekening zoals de schermen haar zien (zonder de versievelden). */
-  function kpZicht(kp) { if (!kp) return null; var r = { nr: kp.nr || '', lijnen: kloon(kp.lijnen || []), nulpunt: kp.nulpunt ? kloon(kp.nulpunt) : null }; if (kp.schaalVan) r.schaalVan = kp.schaalVan; if (kp.laag) r.laag = kloon(kp.laag); return r; }
+  function kpZicht(kp) { if (!kp) return null; var r = { nr: kp.nr || '', lijnen: kloon(kp.lijnen || []), nulpunt: kp.nulpunt ? kloon(kp.nulpunt) : null }; if (kp.schaalVan) r.schaalVan = kp.schaalVan; if (kp.laag) r.laag = kloon(kp.laag); if (typeof kp.peil0 === 'number') r.peil0 = kp.peil0; return r; }
   /** De tekeningen en kozijnen zoals de schermen ze zien, met de fases (1.0). */
   function projectZicht(p, rol) {
     var c = compleet();
@@ -585,12 +588,14 @@
     moetKantoor(rol);
     var p = projectVan(d.id, 'tekeningen'), t = moetTekening(p, d.id), oud = t.kp || {};
     if (d.laag !== undefined && d.laag !== null && t.gebruik !== 'plattegrond') throw Fout('Alleen een plattegrond heeft een laag.');
-    var c = K.controleerKp({ nr: d.nr !== undefined ? d.nr : oud.nr, lijnen: d.lijnen !== undefined ? d.lijnen : oud.lijnen, nulpunt: d.nulpunt !== undefined ? d.nulpunt : oud.nulpunt, schaalVan: oud.schaalVan, laag: d.laag !== undefined ? d.laag : oud.laag }, t.gebruik, t.w, t.h, true);
+    var c = K.controleerKp({ nr: d.nr !== undefined ? d.nr : oud.nr, lijnen: d.lijnen !== undefined ? d.lijnen : oud.lijnen, nulpunt: d.nulpunt !== undefined ? d.nulpunt : oud.nulpunt, schaalVan: oud.schaalVan, laag: d.laag !== undefined ? d.laag : oud.laag, peil0: d.peil0 !== undefined ? d.peil0 : oud.peil0 }, t.gebruik, t.w, t.h, true);
+    if (d.peil0 !== undefined && d.peil0 !== null && t.gebruik === 'plattegrond') throw Fout('Alleen een gevel heeft een peil-0-lijn.');
     var kp = t.kp || { hist: [] };
     kp.nr = c.nr; kp.lijnen = c.lijnen;
     if (c.nulpunt) kp.nulpunt = c.nulpunt; else delete kp.nulpunt;
     if (c.schaalVan) kp.schaalVan = c.schaalVan; else delete kp.schaalVan;
     if (c.laag) kp.laag = c.laag; else delete kp.laag;   // 0.9: de laag (naam en peil) van een plattegrond
+    if (c.peil0 !== undefined) kp.peil0 = c.peil0; else delete kp.peil0;   // 1.1 (wens 46): de peil-0-lijn van een gevel
     meta(kp, rol); nieuweVersie(kp); t.kp = kp;
     var meld = koppelSchaal(p, rol);
     return bewaar(p).then(function () { return { meldingen: meld }; });
@@ -623,6 +628,23 @@
       k.n = ++p.n; meta(k, rol); nieuweVersie(k); anders++;
     });
     return bewaar(p).then(function () { return anders ? { anders: anders } : null; });
+  }
+  /** 1.1 (wens 49): de gehoorde tekst van het inspreken bij een kozijn bewaren (alleen tekst, nooit geluid). Kantoor en bouw.
+      Een opname verandert nooit meer: dezelfde id = al bewaard. Hooguit 300 per kozijn: daarna weigeren (er gaat niets weg). */
+  var MAX_SPRAAK = 300;
+  function spraakBewaar(rol, d) {
+    if (rol !== KAN && rol !== BOUW) moetKantoor(rol);
+    var p = projectVan(String(d.id || ''), 'kozijnen'), k = moetKozijn(p, String(d.id || ''));
+    if (!d.opname || typeof d.opname !== 'object') throw Fout('Er is geen ingesproken tekst om te bewaren.');
+    var id = String(d.opname.id || ''), x = {}; x[id] = d.opname;
+    var o = window.Spraak.controleer(x)[id];
+    if (!o) throw Fout('De ingesproken tekst klopt niet en is niet bewaard.');
+    o.rol = rol; o.pc = wie();
+    k.spraak = k.spraak && typeof k.spraak === 'object' ? k.spraak : {};
+    if (k.spraak[o.id]) return Promise.resolve({ al: true });
+    if (Object.keys(k.spraak).length >= MAX_SPRAAK) throw Fout('Bij kozijn ' + k.merk + ' staan al ' + MAX_SPRAAK + ' ingesproken teksten; meer kan niet. Er is niets weggehaald.');
+    k.spraak[o.id] = o; k.n = ++p.n;
+    return bewaar(p).then(function () { return { id: o.id }; });
   }
   /** 1.0 (wens 32): de lijst fases van een project (naam, kleur, volgorde). Een fase die weg is: zijn vlakken gaan weg en kozijnen die hem met de hand hadden, volgen weer het vlak. */
   function faseringOpslaan(rol, d) {
@@ -912,6 +934,7 @@
         var c = K.controleerKp(x.kp || { nr: '', lijnen: [] }, t.gebruik, t.w, t.h, false), kp = t.kp || { hist: [] };
         kp.nr = c.nr || ''; kp.lijnen = c.lijnen || [];
         ['nulpunt', 'schaalVan', 'laag'].forEach(function (s) { if (c[s]) kp[s] = c[s]; else delete kp[s]; });
+        if (c.peil0 !== undefined) kp.peil0 = c.peil0; else delete kp.peil0;   // 1.1 (wens 46)
         meta(kp, rol); nieuweVersie(kp); t.kp = kp; kpAnders = true;
       }
       if (x.fv !== undefined) {
@@ -958,6 +981,19 @@
           EXTRA.forEach(function (e) { if (d2[e] !== undefined && d2[e] !== '') o[e] = kloon(d2[e]); });
           reg(o); k.onderdelen[oid] = o; vorm = true;
         });
+      }
+      if (x.velden && typeof x.velden === 'object' && !Array.isArray(x.velden)) {   // 1.1 (wens 49): ook de maten terug (Overnemen van het inspreken, en met de hand ingevulde maten)
+        var alleS = {}, veldAnders = false;
+        Object.keys(k.velden).forEach(function (s) { alleS[s] = 1; }); Object.keys(x.velden).forEach(function (s) { alleS[s] = 1; });
+        Object.keys(alleS).forEach(function (s) {
+          var doel = x.velden[s] === undefined || x.velden[s] === null ? '' : String(x.velden[s]), cur = k.velden[s], nu = cur ? cur.w || '' : '';
+          if (nu === doel) return;
+          var vd = M.zoek(s), wa;
+          if (!vd) return;
+          try { wa = M.controleer(vd, doel); } catch (e) { return; }
+          var rv = cur || { hist: [] }; rv.w = wa; reg(rv); k.velden[s] = rv; veldAnders = true;
+        });
+        if (veldAnders && !vorm) k.n = p.n;
       }
       if (vorm) { if (magVoor) zetVoor(k); reg(k); }   // kantoor na de vrijgave: de teruggezette vorm is weer de voorbereiding (zoals bij een gewone wijziging)
     });
@@ -1268,7 +1304,7 @@
     a.v = b.v; a.hist = samenH(a.hist, b.hist); a.t = b.t; a.rol = b.rol; a.pc = b.pc;
     if (p) a.n = ++p.n;
   }
-  var KPV = ['nr', 'lijnen', 'nulpunt', 'schaalVan', 'laag'];   // 0.9: ook de laag van een plattegrond   // 0.8: de koppeling van een tekening (eigen register 'kp')
+  var KPV = ['nr', 'lijnen', 'nulpunt', 'schaalVan', 'laag', 'peil0'];   // 1.1: ook de peil-0-lijn van een gevel   // 0.9: ook de laag van een plattegrond   // 0.8: de koppeling van een tekening (eigen register 'kp')
   var VELD_W = ['w'], OND = ['soort', 'positie', 'vanaf', 'opm', 'weg'].concat(EXTRA), KOZ = ['merk', 'vorm', 'pts', 'geo', 'aanzicht', 'muur', 'fase', 'tekening', 'wasMerk'], TEK = ['naam', 'schaal', 'gebruik'], INFO = ['werknummer', 'adres', 'omschrijving', 'archief'];
   var FASV = ['lijst'], FVV = ['vlakken'];   // 1.0: de fases van een project, de vlakken op een tekening (elk een eigen register; de nieuwste wint)
 
@@ -1336,6 +1372,7 @@
       if (k.bouwVan) { if (typeof k.bouwVan !== 'object') delete k.bouwVan; else k.bouwVan = { door: schoonTekst(k.bouwVan.door, 60), tijd: schoonTekst(k.bouwVan.tijd, 25) }; }
       if (k.wasMerk !== undefined) { if (Array.isArray(k.wasMerk)) k.wasMerk = k.wasMerk.map(function (x) { return schoonTekst(x, 20); }).filter(function (x) { return x; }).slice(-10); else delete k.wasMerk; }   // 1.0 wens 43
       if (k.vv) { if (typeof k.vv !== 'object') delete k.vv; else { k.vv.aan = !!k.vv.aan; k.vv.opm = schoonTekst(k.vv.opm, 300); k.vv.t = schoonTekst(k.vv.t, 25); if (!Array.isArray(k.vv.hist)) k.vv.hist = []; } }
+      if (k.spraak !== undefined) { k.spraak = window.Spraak.controleer(k.spraak); if (!Object.keys(k.spraak).length) delete k.spraak; }   // 1.1 wens 49: de ingesproken teksten
       Object.keys(k.fotos).forEach(function (s) { var f = k.fotos[s]; if (!RE_ID.test(s) || !f || !RE_BESTAND.test(String(f.bestand || ''))) { delete k.fotos[s]; return; } f.id = s; f.notitie = schoonTekst(f.notitie, 300); });
       Object.keys(k.opmerkingen).forEach(function (s) { var o = k.opmerkingen[s]; if (!RE_ID.test(s) || !o) { delete k.opmerkingen[s]; return; } o.id = s; o.tekst = schoonTekst(o.tekst, 1000); if (o.weg !== undefined) o.weg = !!o.weg; });
     });
@@ -1397,7 +1434,9 @@
         if (al) return;
         var u = String(bestanden[n] || ''), m = /^data:([^;,]*)(;base64)?,(.*)$/.exec(u);
         if (!m) return;
-        var bin = m[2] ? atob(m[3]) : decodeURIComponent(m[3]), a = new Uint8Array(bin.length);
+        var bin;
+        try { bin = m[2] ? atob(m[3]) : decodeURIComponent(m[3]); } catch (e) { meldingen.push('Een tekening of foto in het bestand is beschadigd en is overgeslagen (' + n + ').'); return; }   // 1.1: een kapot bestand houdt de rest niet tegen
+        var a = new Uint8Array(bin.length);
         for (var i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
         var type = /\.png$/.test(n) ? 'image/png' : /\.jpg$/.test(n) ? 'image/jpeg' : 'application/json';
         return DB.put('blobs', 'b:' + n, new Blob([a], { type: type }));
@@ -1551,6 +1590,12 @@
       });
       Object.keys(b.opmerkingen).forEach(function (s) { if (!a.opmerkingen[s]) { a.opmerkingen[s] = b.opmerkingen[s]; tel.opmerkingen++; ++p.n; } else if (b.opmerkingen[s].weg && !a.opmerkingen[s].weg) { a.opmerkingen[s].weg = true; ++p.n; } });   // 1.0: weg (kale opname) blijft weg
       if (b.bouwVan && !a.bouwVan) a.bouwVan = b.bouwVan;
+      if (b.spraak) {   // 1.1 wens 49: de ingesproken teksten aanvullen per id (een tekst verandert nooit meer: geen botsing, nooit iets weg)
+        var spVoor = Object.keys(a.spraak || {}).length;
+        a.spraak = window.Spraak.samenvoegen(a.spraak, b.spraak);
+        var spErbij = Object.keys(a.spraak).length - spVoor;
+        if (spErbij > 0) { ++p.n; tel.spraak = (tel.spraak || 0) + spErbij; }
+      }
       a.n = p.n;
     });
   }
@@ -1611,7 +1656,7 @@
         '/api/k/vrijgeven': projectVrijgeven, '/api/k/koppel': koppelOpslaan, '/api/k/fase': kozijnFase, '/api/afronden': inmetenAfronden, '/api/vervalt': kozijnVervalt,
         // 1.0: fases, opnames, kozijn toevoegen op de bouw (zonder plek, of met een plek)
         '/api/k/fasering': faseringOpslaan, '/api/k/fasevlakken': faseVlakken, '/api/lostekening': losTekening, '/api/kozijnplek': kozijnPlek,
-        '/api/toestand': toestandTerug, '/api/opname/start': opnameStart, '/api/opname/opm': opnameOpm, '/api/opname/foto': opnameFoto, '/api/opname/klaar': opnameKlaar
+        '/api/toestand': toestandTerug, '/api/k/spraak': spraakBewaar, '/api/opname/start': opnameStart, '/api/opname/opm': opnameOpm, '/api/opname/foto': opnameFoto, '/api/opname/klaar': opnameKlaar
       }[pa];
       if (pa === '/api/k/tekening') return tekeningInladen(rol, params.project, body, params.naam, params.gebruik);
       if (!f) throw Fout('Onbekende vraag.', 404);
@@ -1638,6 +1683,6 @@
     // voor het voorbeeldproject en de toetsen: rechtstreeks met een rol
     intern: { projectOpslaan: projectOpslaan, tekeningInladen: tekeningInladen, kozijnMaken: kozijnMaken, kozijnVorm: kozijnVorm, kozijnKopie: kozijnKopie, kozijnHermerk: kozijnHermerk, tekeningSchaal: tekeningSchaal, sync: sync, zetInstellingen: zetInstellingen, standVoor: standVoor, projectVoor: projectVoor,
       projectVrijgeven: projectVrijgeven, inmetenAfronden: inmetenAfronden, kozijnVervalt: kozijnVervalt, kozijnWeg: kozijnWeg, kozijnMerk: kozijnMerk, koppelOpslaan: koppelOpslaan, tekeningNaam: tekeningNaam, kozijnFase: kozijnFase,
-      faseringOpslaan: faseringOpslaan, faseVlakken: faseVlakken, losTekening: losTekening, kozijnPlek: kozijnPlek, opnameStart: opnameStart, opnameOpm: opnameOpm, opnameFoto: opnameFoto, opnameKlaar: opnameKlaar, opnameVoor: opnameVoor, lopende: lopende, toestandTerug: toestandTerug }
+      faseringOpslaan: faseringOpslaan, faseVlakken: faseVlakken, losTekening: losTekening, kozijnPlek: kozijnPlek, opnameStart: opnameStart, opnameOpm: opnameOpm, opnameFoto: opnameFoto, opnameKlaar: opnameKlaar, opnameVoor: opnameVoor, lopende: lopende, toestandTerug: toestandTerug, spraakBewaar: spraakBewaar }
   };
 })();

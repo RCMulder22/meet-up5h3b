@@ -10,7 +10,7 @@
   --maat-glas: #f3f7fb;
   --maat-hout: #ece4d6;
   --maat-leeg: #fff1b0;
-  --maat-leeg-tekst: #8a7a3a;
+  --maat-leeg-tekst: #6b5a1c;
   --tekst: #121212;
   --zacht: #6f6b65;
   --flauw: #77726a;
@@ -862,3 +862,38 @@ h1 .fase { margin-left: 6px; font-size: 14px; }
 /* 1.0 (50): vegen, knijpen en het wiel op een tekenvlak of 3D nemen de pagina niet mee */
 .d3-doek, .tek-doek, .fase-doek, .plek-doek { overscroll-behavior: contain; touch-action: none; }
 
+/* 1.1 (wens 49): maten en vakken inspreken (blok in het invulblad, tab Maatvoering) */
+.spraak-vak { margin-top: 12px; }
+.spraak-vak > h2 { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.spraak-mic { font-weight: 600; }
+.spraak-mic.aan { background: var(--rood); color: #fff; border-color: var(--rood); }
+.spraak textarea { width: 100%; min-height: 110px; padding: 10px; font: inherit; color: var(--tekst); background: var(--vlak2); border: 1px solid var(--invoer-lijn); border-radius: 2px; resize: vertical; }
+.spraak-stand { padding: 6px 0; }
+.spraak-stand.fout { color: var(--rood); }
+.spraak-stand.let { color: var(--oranje); }
+.spraak-stand.ok { color: var(--groen); }
+.spraak-tussen { min-height: 1.3em; font-style: italic; }
+.spraak-uitleg { background: var(--let-bg); padding: 8px 12px; margin: 4px 0 8px; }
+.spraak-uitleg summary { cursor: pointer; font-weight: 600; min-height: 32px; }
+.spraak-voorstel { margin: 8px 0; }
+.spraak-regel { display: flex; gap: 10px; align-items: flex-start; padding: 8px; border-bottom: 1px solid var(--lijn); cursor: pointer; }
+.spraak-regel input { width: 24px; height: 24px; margin-top: 2px; flex: none; }
+.spraak-regel.twijfel { background: var(--oranje-bg); }
+.spraak-regel.onbekend { background: var(--vlak2); }
+.spraak-wat { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.spraak-veld { font-weight: 600; }
+.spraak-reden { color: var(--oranje); }
+.spraak-regel:not(.twijfel) .spraak-reden { color: var(--zacht); }
+.spraak-opname { margin: 4px 0; overflow-wrap: anywhere; }
+.spraak-opname summary { cursor: pointer; min-height: 32px; }
+.ingesproken { margin-top: 12px; }
+.ingesproken li { overflow-wrap: anywhere; }
+
+/* 1.1 (wens 54): op de telefoon schuift de balk Alles staat op dit toestel mee (hij dekte de schakelaar Binnen/Buiten/Beide af) en is kleiner */
+@media (max-width: 760px) {
+  .syncbalk { position: static; padding: 4px 12px; font-size: 13px; gap: 8px; }
+  .syncbalk button { min-height: 34px; padding: 0 12px; font-size: 13px; }
+  /* de maatvakjes op ware grootte (44 px, tekst 17 px): past een ingewikkeld kozijn niet, dan schuif je de tekening opzij in plaats van dat alles kleiner wordt */
+  .kz-tek-vak, .kz-tek-deel { align-items: stretch; overflow-x: auto; max-width: 100%; }
+  .kz-tek-vak .kz-tek { max-width: none; margin: 0 auto; }
+}

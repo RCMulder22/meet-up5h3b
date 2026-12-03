@@ -5,7 +5,8 @@
    Daarmee weet de app waar de gevel staat, welke kant buiten is, hoe breed hij is en op welke hoogte de lijn ligt; elk kozijn krijgt een plek in x, y en z.
 
    Gegevens (in de tekening, register 'kp', met een eigen versie zoals 'vv' bij een kozijn; v, n, t en hist zijn velden van de opslag):
-   - gevel:       kp = { nr: '5', lijnen: [{ nr: '5', p1: [u, v], p2: [u, v], hoogte: 0 }] }   p1 links (kleinste u), liggend (p1.v = p2.v), hoogte = peil in mm
+   - gevel:       kp = { nr: '5', lijnen: [{ nr: '5', p1: [u, v], p2: [u, v], hoogte: 0 }], peil0: v }   p1 links (kleinste u), liggend (p1.v = p2.v), hoogte = peil in mm
+                  1.1 (wens 46): peil0 = de hoogte (v in de tekening) van de peil-0-lijn van die gevel; als hij er is, gaan de z van de gevel en zijn kozijnen daarvan uit (de hoogte van de koppellijn volgt eruit)
    - plattegrond: kp = { lijnen: [{ nr: '5', punten: [[x, y], ...] }], nulpunt: [x, y] of null }  volgorde = van links naar rechts gezien van buiten
    Assen van het model: x naar rechts, y diep (naar boven in de plattegrond), z omhoog; mm; nulpunt = (0, 0, 0). De tekening heeft y omlaag. */
 'use strict';
@@ -73,11 +74,15 @@
       if (lg) r.laag = lg; else mis('Een laag heeft een naam (hooguit 40 tekens) en een peil in mm (een heel getal, bv. 0 of 3000).');
     }
     if (kp.schaalVan && isNr(kp.schaalVan) && !plat) r.schaalVan = String(kp.schaalVan);   // de schaal van deze gevel kwam uit deze koppeling
+    if (!plat && kp.peil0 !== undefined && kp.peil0 !== null && kp.peil0 !== '') {   // 1.1 (wens 46): de peil-0-lijn van een gevel (v in de tekening)
+      var p0 = Number(kp.peil0), hh = h > 0 ? h : 1e6;
+      if (isFinite(p0) && p0 >= -hh && p0 <= 2 * hh) r.peil0 = rond(p0, 2); else mis('De peil-0-lijn klopt niet: geen hoogte in de tekening of buiten de tekening.');
+    }
     if (!plat) delete r.nulpunt;
     return r;
   }
   /** Leeg = geen nummer, geen lijnen, geen nulpunt en geen laag. */
-  function leeg(kp) { return !kp || (!kp.nr && !(kp.lijnen || []).length && !kp.nulpunt && !kp.laag); }
+  function leeg(kp) { return !kp || (!kp.nr && !(kp.lijnen || []).length && !kp.nulpunt && !kp.laag && !(kp.peil0 !== undefined && kp.peil0 !== null)); }
   /** 0.9: een laag nakijken: { naam, peil } of null. */
   function controleerLaag(x) {
     if (!x || typeof x !== 'object') return null;
@@ -249,6 +254,9 @@
         c.tekst = 'Koppeling ' + p.nr + ': ' + tekNaam(tg) + ' krijgt zijn schaal uit de koppeling (' + meter(P.L) + ' m, 1 eenheid = ' + rond(P.L / Math.abs(P.du), 3).toLocaleString('nl-NL') + ' mm).';
       }
       if (sp.bron !== 'eigen') c.tekst += ' ' + tekNaam(tp) + ': schaal uit ' + sp.bron + '.';
+      // 1.1 (wens 46): met een peil-0-lijn in de gevel volgt het peil van de koppellijn daaruit (anders het getypte peil van de lijn)
+      P.peilBron = 'koppellijn';
+      if (tg.kp && typeof tg.kp.peil0 === 'number' && isFinite(tg.kp.peil0)) { P.peil0 = tg.kp.peil0; P.peil = (tg.kp.peil0 - P.v0) * P.sy; P.peilBron = 'peil-0-lijn'; }
       controles.push(c);
       perNr[p.nr.toLowerCase()] = P;
       var z0 = P.peil, p3 = pts.map(function (q) { return [q[0], q[1], z0]; });
@@ -256,7 +264,7 @@
         uit: { nr: p.nr, gevel: tekNaam(tg), gevel_id: tg.id, plattegrond: tekNaam(tp), plattegrond_id: tp.id,
           punten: p3.map(function (q) { return [mm(q[0]), mm(q[1]), mm(q[2])]; }),
           buiten: pts.slice(1).map(function (q, i) { var A = pts[i], d = Math.hypot(q[0] - A[0], q[1] - A[1]) || 1; return [rond((q[1] - A[1]) / d, 4), rond(-(q[0] - A[0]) / d, 4), 0]; }),
-          lengte: mm(P.L), peil: P.peil, schaal_gevel: P.schaalBron === 'eigen' ? 'eigen' : 'uit de koppeling',
+          lengte: mm(P.L), peil: mm(P.peil), peil_bron: P.peilBron, peil0_tekening: P.peil0 !== undefined ? rond(P.peil0, 2) : null, schaal_gevel: P.schaalBron === 'eigen' ? 'eigen' : 'uit de koppeling',
           lijn_gevel: { p1: lg.p1.slice(), p2: lg.p2.slice() }, lijn_plattegrond: lp.punten.map(function (q) { return q.slice(); }) } });
       referenties.push({ naam: p.nr + ' links', x: mm(p3[0][0]), y: mm(p3[0][1]), z: mm(p3[0][2]) });
       for (var i = 1; i < p3.length - 1; i++) referenties.push({ naam: p.nr + ' knik ' + i, x: mm(p3[i][0]), y: mm(p3[i][1]), z: mm(p3[i][2]) });

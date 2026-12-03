@@ -299,7 +299,19 @@
     // 0.4: de indeling die kantoor in de tekening tekent (TS, TO, boog, vulling) is nog niet ingemeten
     return k.onderdelen.some(function (o) { return !o.tek || o.positie || o.opm; }) || k.fotos.length > 0 || k.opmerkingen.length > 0;
   }
-  function statusVan(k, compleet) { return !ietsIngevuld(k) ? 'rood' : ontbreekt(k, compleet).length ? 'oranje' : 'groen'; }
+  /** 1.1: is er iets gemeten? Voor de stand (rood/oranje/groen). Wat kantoor bij de voorbereiding zet (een opmerking, een foto, een keuze zoals het materiaal,
+      een TS/TO of vulling uit de tekening) telt niet: de stand gaat over wat er gemeten is. Een maat in mm telt altijd (ook als kantoor hem invult: dat is meten).
+      Zonder rol (bv. uit een bestand van een script) telt alleen een maat in mm. ietsIngevuld blijft voor de vraag "Weet je het zeker?" bij verwijderen. */
+  function gemetenIets(k) {
+    var bouw = function (x) { return x && x.rol === 'BOUW'; };
+    for (var s in k.velden) if (k.velden.hasOwnProperty(s)) {
+      var v = k.velden[s]; if (!v || !v.w) continue;
+      var d = zoek(s);
+      if (bouw(v) || (d && d.soort !== 'keuze')) return true;
+    }
+    return (k.onderdelen || []).some(function (o) { return bouw(o) && (!o.tek || o.positie || o.opm); }) || (k.fotos || []).some(bouw) || (k.opmerkingen || []).some(bouw);
+  }
+  function statusVan(k, compleet) { return !gemetenIets(k) ? 'rood' : ontbreekt(k, compleet).length ? 'oranje' : 'groen'; }
   /** Kleinste breedte en hoogte (binnen sponning), het verschil van de diagonalen, per set de controle, en de kettingcontrole. */
   function reken(k) {
     function getallen(l) { return l.map(function (s) { return heel(waarde(k, s)); }).filter(function (x) { return x !== null; }); }
@@ -360,7 +372,7 @@
     zijdeRegel: function () { return zijdeRegel; }, ontbreektZijde: ontbreektZijde, zijdeStatus: zijdeStatus, zijdeTekst: zijdeTekst, sprongen: sprongen,
     waarde: waarde, heel: heel, totaalSleutel: totaalSleutel, isDyn: isDyn, isGroep: isGroep, groepKort: groepKort, dynDef: dynDef, zoek: zoek, controleer: controleer,
     grenzenMet: grenzenMet, kettingSleutels: kettingSleutels, matenVan: matenVan, kettingControle: kettingControle,
-    geldt: geldt, ontbreekt: ontbreekt, nodigVan: nodigVan, ietsIngevuld: ietsIngevuld, statusVan: statusVan, reken: reken,
+    geldt: geldt, ontbreekt: ontbreekt, nodigVan: nodigVan, ietsIngevuld: ietsIngevuld, gemetenIets: gemetenIets, statusVan: statusVan, reken: reken,
     kettingTekst: kettingTekst, onderdeelTekst: onderdeelTekst, compleetVan: compleetVan, merkVolgorde: merkVolgorde
   };
 })();
