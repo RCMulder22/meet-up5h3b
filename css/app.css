@@ -519,3 +519,69 @@ pre.meldingen { white-space: pre-wrap; background: var(--vlak2); padding: 10px; 
 .kruis-regel { font-size: 14px; }
 /* 0.5 wens 24: meer kozijnen gekozen */
 .meer-vak h2 { margin: 0; }
+/* 0.6 wens 18: de fase van een project; nieuw op de bouw, vervalt, afwijkend */
+.fase { display: inline-flex; align-items: center; border-radius: 999px; padding: 2px 10px; font-size: 13px; font-weight: 600; white-space: nowrap; vertical-align: middle; border: 1px solid currentColor; font-family: var(--letter); }
+.fase.voorbereiding { color: var(--zacht); }
+.fase.vrijgegeven { color: var(--blauw); background: rgba(31, 95, 168, .08); }
+.fase.ingemeten { color: var(--groen); background: var(--groen-bg); }
+h1 .fase { margin-left: 6px; font-size: 14px; }
+.kaart.nog-niet { opacity: .78; }
+.kz-label { display: inline-block; margin-left: 6px; border-radius: 999px; padding: 1px 8px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.kz-label.nieuw { color: #fff; background: #1f5fa8; }
+.kz-label.vervalt { color: var(--tekst); background: var(--vlak2); border: 1px dashed var(--zacht); }
+.kz-label.afwijkend { color: var(--oranje); background: var(--oranje-bg); }
+.kz-kop .kz-label { font-size: 14px; padding: 3px 10px; margin-left: 0; }
+.afw-vak { background: var(--oranje-bg); border-left: 3px solid #e07b00; padding: 8px 12px; margin: 8px 0 12px; font-size: 14px; }
+.vervalt-melding { border-left-color: var(--zacht); }
+.afronden-mist div { font-size: 14px; }
+/* 0.6 wens 16: de tweede tekening (Inmeten / Voorbereiding / Opmeting) */
+.laag-keuze { margin: 4px 0 8px; }
+.laag-keuze .knop.aan { background: var(--tekst); color: var(--bg); border-color: var(--tekst); }
+.tek-legenda .lv { background: #bf9b5f; } .tek-legenda .lg { background: #3b3326; } .tek-legenda .la { background: #e07b00; }
+.tek-legenda .ln { background: #1f5fa8; } .tek-legenda .lx { background: transparent; border: 1px dashed #8a8a8a; }
+/* 0.6 wens 16: het rapport */
+.rapport-knoppen { margin: 6px 0 14px; align-items: center; }
+.rapport-print-kop { display: none; }
+.rapport-deel { border: 1px solid var(--lijn); background: var(--vlak); padding: 16px; margin-bottom: 16px; border-radius: var(--rond); }
+.rapport-deel h2 { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; margin-bottom: 8px; }
+.rapport-deel h2 .zacht { font-size: 13px; font-weight: 400; }
+.rapport-kop { border-collapse: collapse; margin: 8px 0 12px; }
+.rapport-kop th { text-align: left; font-weight: 600; padding: 3px 16px 3px 0; color: var(--zacht); vertical-align: top; }
+.rapport-kop td { padding: 3px 0; }
+.rapport-tal { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; margin: 6px 0 14px; }
+.rapport-tal div { border: 1px solid var(--lijn); padding: 8px 10px; display: flex; flex-direction: column; }
+.rapport-tal b { font-size: 22px; font-family: var(--letter-kop); }
+.rapport-tal span { font-size: 13px; color: var(--zacht); }
+.rapport-afw { width: 100%; border-collapse: collapse; }
+.rapport-afw th, .rapport-afw td { border-bottom: 1px solid var(--lijn); padding: 6px 8px; text-align: left; vertical-align: top; font-size: 14px; }
+.rapport-afw tr.afw-nieuw td:first-child { box-shadow: inset 3px 0 0 #1f5fa8; }
+.rapport-afw tr.afw-vervalt td:first-child { box-shadow: inset 3px 0 0 #8a8a8a; }
+.rapport-afw tbody tr td:first-child { box-shadow: inset 3px 0 0 #e07b00; }
+.naast { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
+.naast figure { margin: 0; flex: 1 1 300px; min-width: 0; }
+.naast figcaption { font-weight: 600; margin-bottom: 4px; }
+.naast canvas.duim { aspect-ratio: auto; height: auto; max-width: 100%; }
+.rapport-regel { font-size: 14px; margin: 4px 0; overflow-wrap: anywhere; }
+.rapport-fotos { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; margin-top: 8px; }
+.rapport-fotos figure { margin: 0; }
+.rapport-fotos img { width: 100%; height: 140px; object-fit: contain; border: 1px solid var(--lijn); background: var(--vlak2); }
+.rapport-fotos figcaption { font-size: 12px; color: var(--zacht); }
+.rapport-blad.met-afw { border-left: 3px solid #e07b00; }
+@media (max-width: 760px) {
+  .rapport-deel { padding: 10px; }
+  .rapport-kop th { padding-right: 8px; }
+  .rapport-afw th, .rapport-afw td { padding: 5px 4px; font-size: 13px; }
+}
+@media print {
+  body.rapport-open > *:not(#app) { display: none !important; }
+  body.rapport-open > #app { display: block !important; color: #000; }
+  body.rapport-open .strook, body.rapport-open .kop, body.rapport-open .syncbalk, body.rapport-open .voet, body.rapport-open .rapport-knoppen, body.rapport-open .kruimel, body.rapport-open #meldingen { display: none !important; }
+  body.rapport-open, body.rapport-open .inhoud { background: #fff !important; padding: 0 !important; margin: 0 !important; max-width: none !important; }
+  body.rapport-open .rapport-print-kop { display: block; font-size: 9pt; border-bottom: 1px solid #000; margin-bottom: 6px; }
+  .rapport-deel { border: none; padding: 0; margin: 0 0 6mm; background: #fff; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .rapport-tek, .rapport-blad { break-before: page; page-break-before: always; }
+  .rapport-blad .naast figure, .rapport-tek .naast figure { break-inside: avoid; }
+  .rapport-afw tr { break-inside: avoid; }
+  .rapport-fotos img { height: 50mm; }
+  .rapport .zacht, .rapport-tal span, .rapport-kop th { color: #444 !important; }
+}

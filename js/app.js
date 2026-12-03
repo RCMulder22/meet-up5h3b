@@ -4,8 +4,8 @@
    Een botsing wordt gemeld, nooit stil overschreven. De maatregels staan in maten.js. */
 'use strict';
 (function () {
-  var VERSIE = '0.5';
-  var V = window.Vorm;
+  var VERSIE = '0.6';
+  var V = window.Vorm, O = window.Opmeting;
   var ONDEXTRA = ['f', 'begin', 'eind', 'vx', 'vy', 'vulling', 'tek', 'boogsoort', 'breedte', 'diepte', 'dieptemaat', 'dieptevanaf', 'hout', 'zijde', 'werk'];
   var ROLSLEUTEL = 'inmeten-rol';
   function leesRol() { try { var r = localStorage.getItem(ROLSLEUTEL); if (r === 'KAN' || r === 'BOUW') return r; } catch (e) { } return null; }
@@ -70,6 +70,10 @@
     document.getElementById('meldingen').appendChild(t);
     setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, soort === 'fout' ? 7000 : 3500);
   }
+  // 0.6 (wens 16, 18): de fase van een project en de afwijkingen van een kozijn
+  function faseBadge(f) { f = f || 'voorbereiding'; return el('span', { class: 'fase ' + f, title: 'Fase van het project' }, O.FASENAAM[f] || f); }
+  function faseNu() { return S.proj && S.proj.project ? S.proj.project.fase || 'voorbereiding' : 'voorbereiding'; }
+  function afwVan(k, t) { return O.afwijkingen(k, t, S.proj ? S.proj.afwijkingMm : O.STANDAARD_MM); }
   function velden() { return S.stand ? S.stand.velden : M.VELDEN; }
   function veldDef(s) { return M.zoek(s); }
   function compleetLijst() { return (S.proj && S.proj.compleet) || (S.stand && S.stand.compleet) || M.STANDAARD_COMPLEET; }
@@ -526,6 +530,7 @@
       if (h[2] === 't' && h[3]) return { naam: 'tekening', pid: h[1], id: h[3] };
       if (h[2] === 'k' && h[3]) return { naam: 'kozijn', pid: h[1], id: h[3] };
       if (h[2] === 'overzicht') return { naam: 'overzicht', pid: h[1] };
+      if (h[2] === 'rapport') return { naam: 'rapport', pid: h[1] };
       return { naam: 'project', pid: h[1] };
     }
     if (h[0] === 'beheer') return { naam: 'beheer' };
@@ -557,8 +562,10 @@
     else if (r.naam === 'beheer') scherm = beheerScherm();
     else if (r.naam === 'project') scherm = projectScherm();
     else if (r.naam === 'overzicht') scherm = overzichtScherm();
+    else if (r.naam === 'rapport') scherm = rapportScherm();
     else if (r.naam === 'tekening') scherm = tekeningScherm(r.id);
     else if (r.naam === 'kozijn') scherm = kozijnScherm(r.id);
+    document.body.classList.toggle('rapport-open', r.naam === 'rapport');   // 0.6: afdrukken = het rapport zoals het op het scherm staat
     voeg(app, scherm);
     if (r.naam !== 'tekening' || window.innerWidth < 761) app.appendChild(voet());
     if (stil) window.scrollTo(0, scroll);
@@ -601,6 +608,7 @@
     if (S.proj && r.pid) {
       tabs.push(['#/p/' + r.pid, S.proj.project.werknummer, r.naam === 'project' || r.naam === 'tekening' || r.naam === 'kozijn']);
       if (isKantoor()) tabs.push(['#/p/' + r.pid + '/overzicht', 'Overzicht', r.naam === 'overzicht']);
+      if (faseNu() !== 'voorbereiding') tabs.push(['#/p/' + r.pid + '/rapport', 'Rapport', r.naam === 'rapport']);
     }
     tabs.push(['#/beheer', 'Instellingen', r.naam === 'beheer']);
     var nav = el('nav', { class: 'tabs', 'aria-label': 'Onderdelen' }, tabs.map(function (x) { return el('a', { class: 'tab' + (x[2] ? ' actief' : ''), href: x[0] }, x[1]); }));
@@ -657,6 +665,8 @@
   }
   function projectenScherm() {
     var lijst = (S.stand.projecten || []).filter(function (p) { return S.archief || !p.archief; });
+    // 0.6 (wens 18): de bouw ziet de vrijgegeven projecten bovenaan (daarna ingemeten, dan in voorbereiding)
+    if (!isKantoor()) { var volg = { vrijgegeven: 0, ingemeten: 1, voorbereiding: 2 }; lijst = lijst.map(function (p, i) { return { p: p, i: i }; }).sort(function (a, b) { return (volg[a.p.fase] - volg[b.p.fase]) || a.i - b.i; }).map(function (x) { return x.p; }); }
     var vb = heeftVoorbeeld();
     var leeg = el('div', { class: 'info' }, isKantoor() ? 'Nog geen projecten op dit toestel. Begin met + Nieuw project, lees een projectbestand in, of probeer eerst het voorbeeldproject (verzonnen gegevens).'
       : 'Nog geen projecten op dit toestel. Kantoor stuurt je een projectbestand (WhatsApp, mail of OneDrive): tik op Project inlezen en kies dat bestand. Of probeer eerst het voorbeeldproject.');
@@ -671,18 +681,19 @@
           el('div', { class: 'rij' }, el('label', { class: 'rij klein' }, el('input', { type: 'checkbox', checked: S.archief, onchange: function (e) { S.archief = e.target.checked; render(); } }), 'ook het archief'), knoppen)),
         el('div', { class: 'ruimte' }),
         lijst.length ? el('div', { class: 'tabelvak' }, el('table', { class: 'lijst' },
-          el('thead', null, el('tr', null, el('th', null, 'Werknummer'), el('th', null, 'Adres'), el('th', null, 'Omschrijving'), el('th', { class: 'getal' }, 'Tekeningen'), el('th', { class: 'getal' }, 'Kozijnen'), el('th', null, 'Status'), el('th', null, ''), el('th', null, 'Gedeeld / ingelezen'))),
+          el('thead', null, el('tr', null, el('th', null, 'Werknummer'), el('th', null, 'Fase'), el('th', null, 'Adres'), el('th', null, 'Omschrijving'), el('th', { class: 'getal' }, 'Tekeningen'), el('th', { class: 'getal' }, 'Kozijnen'), el('th', null, 'Status'), el('th', null, ''), el('th', null, 'Gedeeld / ingelezen'))),
           el('tbody', null, lijst.map(function (p) {
             return el('tr', { class: 'klik', onclick: function () { ga('#/p/' + p.id); } },
-              el('td', null, el('b', null, p.werknummer), p.archief ? el('span', { class: 'zacht klein' }, ' (archief)') : null), el('td', null, p.adres), el('td', { class: 'zacht' }, p.omschrijving),
+              el('td', null, el('b', null, p.werknummer), p.archief ? el('span', { class: 'zacht klein' }, ' (archief)') : null), el('td', null, faseBadge(p.fase)), el('td', null, p.adres), el('td', { class: 'zacht' }, p.omschrijving),
               el('td', { class: 'getal' }, String(p.tekeningen)), el('td', { class: 'getal' }, String(p.kozijnen)), el('td', null, telling(p)), el('td', null, balkje(p)),
               el('td', { class: 'zacht klein' }, (p.gedeeld ? 'gedeeld ' + tijd(p.gedeeld.t) : 'nog niet gedeeld') + (p.ingelezen ? ' · ingelezen ' + tijd(p.ingelezen.t) : '')));
           })))) : leeg);
     } else {
       inh = el('div', { class: 'inhoud' }, el('h1', null, 'Projecten'), el('div', { class: 'ruimte' }), knoppen, el('div', { class: 'ruimte' }),
         lijst.length ? el('div', { class: 'kaarten' }, lijst.map(function (p) {
-          return el('button', { class: 'kaart', type: 'button', onclick: function () { ga('#/p/' + p.id); } },
-            el('div', { class: 'groot' }, p.werknummer), el('div', { class: 'mid' }, p.adres),
+          return el('button', { class: 'kaart' + (p.fase === 'voorbereiding' ? ' nog-niet' : ''), type: 'button', onclick: function () { ga('#/p/' + p.id); } },
+            el('div', { class: 'rij tussen' }, el('div', { class: 'groot' }, p.werknummer), faseBadge(p.fase)), el('div', { class: 'mid' }, p.adres),
+            p.fase === 'voorbereiding' ? el('div', { class: 'zacht klein' }, 'nog niet vrijgegeven door kantoor') : null,
             el('div', { class: 'rij tussen' }, el('span', { class: 'zacht' }, p.kozijnen + ' kozijnen'), telling(p)), el('div', { class: 'ruimte' }), balkje(p),
             el('div', { class: 'zacht klein' }, p.gedeeld ? 'gedeeld ' + tijd(p.gedeeld.t) : 'nog niet gedeeld'));
         })) : leeg);
@@ -725,28 +736,47 @@
   }
 
   // ------------------------------------------------------------------ project
-  function tekDuim(t, kz) {
-    var c = el('canvas', { class: 'duim', width: 400, height: 300 });
+  /** Een kleine tekening met de kozijnen. laag (0.6, wens 16): leeg = de stand van het inmeten (rood/oranje/groen); 'voor' = de voorbereiding van kantoor
+      (ongewijzigd); 'opmeting' = zoals op het werk vastgelegd: op de gemeten maat (vast punt linksonder) als de tekening geschaald is, oranje rand = afwijkend,
+      blauw = nieuw op de bouw, grijs gestippeld = vervalt. B, Hh = de grootte in pixels (standaard 400 x 300). */
+  function tekDuim(t, kz, laag, B, Hh) {
+    B = B || 400; Hh = Hh || 300;
+    var c = el('canvas', { class: 'duim', width: B, height: Hh });
     var tel = { rood: 0, oranje: 0, groen: 0 };
     kz.forEach(function (k) { tel[k.status]++; });
     var tek = function (achter) {
       var ctx = c.getContext('2d'), ky = V.ky(t);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 400, 300);
-      var s = Math.min(380 / t.w, 280 / (t.h * ky)), ox = (400 - t.w * s) / 2, oy = (300 - t.h * ky * s) / 2;
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, B, Hh);
+      var s = Math.min((B - 20) / t.w, (Hh - 20) / (t.h * ky)), ox = (B - t.w * s) / 2, oy = (Hh - t.h * ky * s) / 2;
       ctx.setTransform(s, 0, 0, s * ky, ox, oy);
       achter(ctx, s);
+      var getekend = [];
       kz.forEach(function (k) {
-        ctx.beginPath(); k.pts.forEach(function (p, i) { if (i) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); }); ctx.closePath();
-        ctx.fillStyle = KLEUR_VLAK[k.status]; ctx.fill(); ctx.lineWidth = 2 / s; ctx.strokeStyle = KLEUR[k.status]; ctx.stroke();
+        var pts = k.pts, rand = KLEUR[k.status], vlak = KLEUR_VLAK[k.status], dik = 2, streep = false;
+        if (laag === 'voor') { pts = O.voorOmtrek(k); if (!pts) return; rand = '#8c6d3a'; vlak = 'rgba(191,155,95,.16)'; }
+        else if (laag === 'opmeting') {
+          pts = O.opmetingOmtrek(k, t).pts;
+          if (k.bouw) { rand = '#1f5fa8'; vlak = 'rgba(31,95,168,.16)'; dik = 3; }
+          else if (k.vv) { rand = '#8a8a8a'; vlak = 'rgba(138,138,138,.10)'; streep = true; }
+          else if (afwVan(k, t).length) { rand = '#e07b00'; vlak = 'rgba(224,123,0,.14)'; dik = 3.5; }
+          else { rand = '#3b3326'; vlak = 'rgba(59,51,38,.06)'; }
+        }
+        ctx.beginPath(); pts.forEach(function (p, i) { if (i) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); }); ctx.closePath();
+        ctx.setLineDash(streep ? [6 / s, 4 / s] : []);
+        ctx.fillStyle = vlak; ctx.fill(); ctx.lineWidth = dik / s; ctx.strokeStyle = rand; ctx.stroke();
+        if (streep) { var q = kader(pts); ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(q[2], q[3]); ctx.moveTo(q[2], q[1]); ctx.lineTo(q[0], q[3]); ctx.lineWidth = 1 / s; ctx.stroke(); }
+        ctx.setLineDash([]);
+        getekend.push({ k: k, pts: pts, rand: rand });
       });
       // de merken op hun plek (groen = ingemeten, met een vinkje)
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.font = '600 11px "Segoe UI", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      if (kz.length <= 60) kz.forEach(function (k) {
-        var r = kader(k.pts), x = ox + (r[0] + r[2]) / 2 * s, y = oy + (r[1] + r[3]) / 2 * s * ky, tx = (k.status === 'groen' ? '✓ ' : '') + k.merk, w = ctx.measureText(tx).width + 6;
-        ctx.fillStyle = k.status === 'groen' ? '#2e7d4f' : 'rgba(255,255,255,.9)'; ctx.fillRect(x - w / 2, y - 7, w, 14);
-        ctx.fillStyle = k.status === 'groen' ? '#fff' : '#121212'; ctx.fillText(tx, x, y + .5);
+      ctx.font = '600 ' + (B > 500 ? 12 : 11) + 'px "Segoe UI", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      if (getekend.length <= 60) getekend.forEach(function (g) {
+        var k = g.k, r = kader(g.pts), x = ox + (r[0] + r[2]) / 2 * s, y = oy + (r[1] + r[3]) / 2 * s * ky, groen = !laag && k.status === 'groen', tx = (groen ? '✓ ' : '') + k.merk, w = ctx.measureText(tx).width + 6;
+        ctx.fillStyle = groen ? '#2e7d4f' : 'rgba(255,255,255,.9)'; ctx.fillRect(x - w / 2, y - 7, w, 14);
+        if (laag) { ctx.strokeStyle = g.rand; ctx.lineWidth = 1; ctx.strokeRect(x - w / 2 + .5, y - 6.5, w - 1, 13); }
+        ctx.fillStyle = groen ? '#fff' : '#121212'; ctx.fillText(tx, x, y + .5);
       });
     };
     if (t.vector) haalVector(t.vector).then(function (v) { tek(function (ctx, s) { tekenVector(ctx, v, s, true); }); }, function () { });
@@ -755,18 +785,38 @@
   }
   /** 0.4 (wens 8): het overzicht om aan te klikken: elke ingeladen gevel en plattegrond met de kozijnen en hun merk op hun plek. */
   function overzichtKaarten(z) {
-    var p = z.project;
-    return el('div', { class: 'kaarten overzicht-kaarten' }, z.tekeningen.map(function (t) {
+    var p = z.project, laag = p.fase && p.fase !== 'voorbereiding' ? S.laag || '' : '';
+    var kaarten = el('div', { class: 'kaarten overzicht-kaarten' }, z.tekeningen.map(function (t) {
       var kz = z.kozijnen.filter(function (k) { return k.tekening === t.id; });
-      var d = tekDuim(t, kz);
+      var d = tekDuim(t, kz, laag);
       return el('button', { class: 'kaart', type: 'button', 'aria-label': 'Open ' + t.naam + ' met ' + kz.length + ' kozijnen', onclick: function () { ga('#/p/' + p.id + '/t/' + t.id); } }, d.doek,
         el('div', { class: 'rij tussen' }, el('b', null, t.naam), el('span', { class: 'zacht klein' }, (t.gebruik === 'plattegrond' ? 'plattegrond' : 'gevel') + ' · ' + (t.soort === 'dxf' ? 'DXF' : 'beeld'))),
         el('div', { class: 'rij tussen' }, el('span', { class: 'zacht' }, kz.length + ' kozijnen' + (d.tel.groen ? ', ' + d.tel.groen + ' ingemeten' : '')), telling(d.tel)));
     }));
+    if (!p.fase || p.fase === 'voorbereiding') return kaarten;
+    // 0.6 wens 16: de tweede tekening. Inmeten = de stand (rood/oranje/groen); Voorbereiding = de tekening van kantoor; Opmeting = zoals op het werk vastgelegd
+    return el('div', null, laagSchakel(), laag ? laagLegenda(laag) : null, kaarten);
+  }
+  function laagSchakel() {
+    var laag = S.laag || '';
+    return el('div', { class: 'laag-keuze knoppenrij', role: 'group', 'aria-label': 'Welke tekening' }, [['', 'Inmeten'], ['voor', 'Voorbereiding'], ['opmeting', 'Opmeting']].map(function (x) {
+      return el('button', { type: 'button', class: 'knop klein' + (laag === x[0] ? ' aan' : ''), 'aria-pressed': laag === x[0] ? 'true' : 'false', 'data-laag': x[0] || 'inmeten', onclick: function () { S.laag = x[0]; render(true); } }, x[1]);
+    }));
+  }
+  function laagLegenda(laag) {
+    if (laag === 'voor') return el('div', { class: 'tek-legenda klein' }, el('span', null, el('i', { class: 'lv' }), 'de voorbereiding van kantoor (zoals vrijgegeven, ongewijzigd)'));
+    return el('div', { class: 'tek-legenda klein' }, el('span', null, el('i', { class: 'lg' }), 'gelijk aan de voorbereiding'), el('span', null, el('i', { class: 'la' }), 'afwijkend'),
+      el('span', null, el('i', { class: 'ln' }), 'nieuw op de bouw'), el('span', null, el('i', { class: 'lx' }), 'vervalt'), el('span', { class: 'zacht' }, 'geschaalde tekening: op de gemeten maat (vast punt linksonder)'));
   }
   function projectScherm() {
-    var z = zicht(), p = z.project;
+    var z = zicht(), p = z.project, fz = p.fase || 'voorbereiding';
+    var tk = {}; z.tekeningen.forEach(function (t) { tk[t.id] = t; });
     var kopKnoppen = el('div', { class: 'knoppenrij' },
+      // 0.6 wens 18: vrijgeven (kantoor), inmeten afronden (bouw), rapport en export (beide)
+      isKantoor() ? el('button', { class: 'knop' + (fz === 'voorbereiding' ? ' goud' : ''), type: 'button', 'data-knop': 'vrijgeven', onclick: function () { vrijgeven(p); } }, fz === 'voorbereiding' ? 'Vrijgeven voor inmeten' : 'Opnieuw vrijgeven') : null,
+      !isKantoor() && fz !== 'voorbereiding' ? el('button', { class: 'knop' + (fz === 'vrijgegeven' ? ' goud' : ''), type: 'button', 'data-knop': 'afronden', onclick: function () { afronden(p); } }, fz === 'ingemeten' ? 'Opnieuw afronden' : 'Inmeten afronden') : null,
+      fz !== 'voorbereiding' ? el('button', { class: 'knop', type: 'button', 'data-knop': 'rapport', onclick: function () { ga('#/p/' + p.id + '/rapport'); } }, 'Rapport') : null,
+      fz !== 'voorbereiding' ? el('button', { class: 'knop', type: 'button', 'data-knop': 'export', onclick: function () { exportDialoog(p); } }, 'Export opmeting') : null,
       isKantoor() ? el('button', { class: 'knop hoofd', type: 'button', title: 'Een aanzicht: kozijnen tekenen zoals ze in de gevel staan', onclick: function () { tekeningInladen(p.id, 'gevel'); } }, '+ Gevel') : null,
       isKantoor() ? el('button', { class: 'knop hoofd', type: 'button', title: 'Bovenaanzicht: de breedte en de TS; hoogte en vorm op de bouw', onclick: function () { tekeningInladen(p.id, 'plattegrond'); } }, '+ Plattegrond') : null,
       el('button', { class: 'knop' + (isKantoor() ? '' : ' hoofd'), type: 'button', onclick: function () { delen(p.id); } }, 'Project delen'),
@@ -781,18 +831,100 @@
       var t = z.tekeningen.filter(function (x) { return x.id === k.tekening; })[0];
       var mist = k.status === 'groen' ? 'ingemeten' : k.status === 'rood' ? 'nog niets' : 'mist: ' + (k.ontbreekt.length > 2 ? k.ontbreekt.slice(0, 2).join(', ') + ' + ' + (k.ontbreekt.length - 2) : k.ontbreekt.join(', '));
       var zt = k.status === 'rood' ? '' : ' · ' + M.zijdeTekst(M.zijdeStatus(k, compleetLijst()));   // 0.5 wens 22: vanaf welke zijde ingemeten
-      return el('button', { type: 'button', onclick: function () { ga('#/p/' + p.id + '/k/' + k.id); } }, el('span', { class: 'merk' }, (k.status === 'groen' ? '✓ ' : '') + k.merk), el('span', { class: 'zacht klein' }, (t ? t.naam + ' · ' : '') + mist + zt), st(k.status));
+      var aw = fz !== 'voorbereiding' ? afwVan(k, t) : [];
+      return el('button', { type: 'button', onclick: function () { ga('#/p/' + p.id + '/k/' + k.id); } }, el('span', { class: 'merk' }, (k.status === 'groen' ? '✓ ' : '') + k.merk),
+        el('span', { class: 'zacht klein' }, (t ? t.naam + ' · ' : '') + mist + zt, k.bouw ? el('span', { class: 'kz-label nieuw' }, 'nieuw op de bouw') : k.vv ? el('span', { class: 'kz-label vervalt' }, 'vervalt') : aw.length ? el('span', { class: 'kz-label afwijkend', title: aw.map(function (a) { return a.tekst; }).join('\n') }, aw.length === 1 ? '1 afwijking' : aw.length + ' afwijkingen') : null), st(k.status));
     }));
+    var faseInfo = fz === 'voorbereiding' ? (isKantoor() ? el('div', { class: 'info' }, 'Voorbereiding: teken de kozijnen en hun vorm op de gevels en plattegronden. Klaar? Vrijgeven voor inmeten legt de voorbereiding vast en daarna kun je het project delen met de bouw.')
+        : el('div', { class: 'let' }, 'Dit project is nog niet vrijgegeven door kantoor. Je kunt het bekijken en al invullen; nieuwe kozijnen tekenen kan pas na de vrijgave.'))
+      : fz === 'vrijgegeven' ? el('div', { class: 'info' }, 'Vrijgegeven ' + tijd(p.vrijgegeven) + '. ' + (isKantoor() ? 'Verander je nu de vorm van een kozijn, dan geldt dat als nieuwe voorbereiding; bij een kozijn dat de bouw al heeft aangepast krijg je een melding en wordt niets overschreven.'
+        : 'Meet de kozijnen in. Een kozijn dat niet op de tekening staat: teken het op de gevel (nieuw op de bouw). Een kozijn dat er niet is: Vervalt. Klaar? Inmeten afronden.'))
+      : el('div', { class: 'info' }, 'Ingemeten ' + tijd(p.ingemeten) + (p.ingemetenDoor ? ' (' + p.ingemetenDoor + ')' : '') + '. Het rapport en het exportbestand staan klaar.');
     return [kop(p.werknummer, p.adres, '#/'), el('div', { class: 'inhoud' },
       el('div', { class: 'kruimel' }, el('a', { href: '#/' }, 'Projecten'), ' / ', p.werknummer),
-      el('div', { class: 'rij tussen' }, el('div', null, el('h1', null, p.werknummer + ' · ' + p.adres), p.omschrijving ? el('div', { class: 'zacht' }, p.omschrijving) : null), kopKnoppen),
-      ROL === 'BOUW' ? el('div', { class: 'info' }, 'Alles wat je invult staat meteen op dit toestel, ook zonder netwerk. Klaar met inmeten? Tik op Project delen en stuur het bestand naar kantoor.') : null,
+      el('div', { class: 'rij tussen' }, el('div', null, el('h1', null, p.werknummer + ' · ' + p.adres, ' ', faseBadge(fz)), p.omschrijving ? el('div', { class: 'zacht' }, p.omschrijving) : null), kopKnoppen),
+      faseInfo,
+      ROL === 'BOUW' && fz !== 'voorbereiding' ? el('div', { class: 'zacht klein' }, 'Alles wat je invult staat meteen op dit toestel, ook zonder netwerk. Klaar met inmeten? Inmeten afronden en dan Project delen: stuur het bestand naar kantoor.') : null,
       p.archief ? el('div', { class: 'let' }, 'Dit project staat in het archief.') : null,
       el('div', { class: 'ruimte' }), el('h2', null, 'Overzicht: gevels en plattegronden'),
       el('p', { class: 'zacht klein' }, 'Tik op een gevel: je ziet de kozijnen met hun merk op hun plek. Tik een kozijn aan, vul de maten in en ga terug naar de gevel voor het volgende. Groen met ✓ = ingemeten.'),
       z.tekeningen.length ? kaarten : el('div', { class: 'info' }, isKantoor() ? 'Nog geen tekening. Laad een gevel of plattegrond in (PNG, JPG, PDF of DXF).' : 'Nog geen tekeningen in dit project.'),
       el('div', { class: 'ruimte' }), el('h2', null, 'Alle kozijnen (' + z.kozijnen.length + ')', el('span', { class: 'zacht' }, 'totaaloverzicht: wat mist er nog')), el('div', { class: 'ruimte' }),
       z.kozijnen.length ? alle : el('div', { class: 'zacht' }, 'Nog geen kozijnen aangeklikt.'))];
+  }
+  // ------------------------------------------------------------------ 0.6 wens 18: vrijgeven, inmeten afronden; wens 17: het exportbestand
+  function eerstOpslaan() { return S.wachtrij.length ? synchroniseer(true) : Promise.resolve(); }
+  /** Kantoor: vrijgeven voor inmeten. Eerst de controle (merken, schaal, dubbele merken), dan vastleggen en Project delen aanbieden. */
+  function vrijgeven(p) {
+    eerstOpslaan().then(function () { return doe('/api/k/vrijgeven', { id: p.id, controle: true }); }).then(function (j) {
+      var c = j.uit, opnieuw = (p.fase || 'voorbereiding') !== 'voorbereiding';
+      var inh = [el('p', null, opnieuw ? 'Opnieuw vrijgeven: de kozijnen waar de bouw niets aan de vorm veranderd heeft, krijgen de huidige vorm als voorbereiding. Wat de bouw al heeft aangepast, blijft staan.'
+        : 'Vrijgeven legt de voorbereiding vast: van elk kozijn (' + c.kozijnen + ') wordt de vorm met TS, TO, boog en vullingen bewaard. Wat de bouw daarna verandert, komt in de opmeting en in het afwijkingenrapport.')];
+      if (c.fouten.length) inh.push(el('div', { class: 'fout-tekst' }, c.fouten.map(function (x) { return el('div', null, x); })));
+      if (c.waarschuwingen.length) inh.push(el('div', { class: 'let' }, el('b', null, 'Let op'), c.waarschuwingen.map(function (x) { return el('div', null, x); })));
+      if (!c.fouten.length && !c.waarschuwingen.length) inh.push(el('p', { class: 'zacht' }, 'Controle: elk kozijn heeft een merk, geen dubbele merken, elke tekening heeft een schaal.'));
+      return dialoog(opnieuw ? 'Opnieuw vrijgeven' : 'Vrijgeven voor inmeten', inh, c.fouten.length ? [{ tekst: 'Sluiten', klasse: 'hoofd', waarde: null }]
+        : [{ tekst: 'Annuleren', waarde: null }, { tekst: c.waarschuwingen.length ? 'Toch vrijgeven' : 'Vrijgeven', klasse: 'hoofd', actie: function () { return doe('/api/k/vrijgeven', { id: p.id }).then(function (r) { return r.uit; }); } }]);
+    }).then(function (u) {
+      if (!u || typeof u !== 'object') return;
+      return laadStand().then(function () { return laadProject(p.id); }).then(function () {
+        render(true);
+        return dialoog('Vrijgegeven', [el('p', null, 'Het project staat op Vrijgegeven: ' + u.vast + ' kozijnen hebben hun voorbereiding vast.'),
+          u.gehouden.length ? el('p', { class: 'let' }, 'Op de bouw al aangepast (niet overschreven): ' + u.gehouden.join(', ') + '.') : null,
+          el('p', { class: 'zacht' }, 'Stuur het project nu naar wie inmeet: Project delen.')],
+          [{ tekst: 'Sluiten', waarde: null }, { tekst: 'Project delen', klasse: 'hoofd', waarde: 'delen' }]).then(function (w) { if (w === 'delen') delen(p.id); });
+      });
+    }).catch(function (e) { toast(e.message, 'fout'); });
+  }
+  /** Bouw: inmeten afronden. Toont wat er nog mist, zet de status op Ingemeten en biedt het rapport, het exportbestand en Project delen aan. */
+  function afronden(p) {
+    eerstOpslaan().then(function () {
+      var z = zicht(), kz = z.kozijnen, vv = kz.filter(function (k) { return k.vv; }), nieuw = kz.filter(function (k) { return k.bouw; });
+      var open = kz.filter(function (k) { return !k.vv && k.status !== 'groen'; });
+      var nk = kz.length - vv.length - open.length;
+      var inh = [el('p', null, nk + ' van de ' + (kz.length - vv.length) + ' kozijnen ' + (nk === 1 ? 'is' : 'zijn') + ' compleet' + (nieuw.length ? ', ' + nieuw.length + ' nieuw op de bouw' : '') + (vv.length ? ', ' + vv.length + ' vervalt' : '') + '.')];
+      if (open.length) inh.push(el('div', { class: 'let afronden-mist' }, el('b', null, 'Nog niet compleet (' + open.length + ')'), open.slice(0, 15).map(function (k) {
+        return el('div', null, k.merk + ': ' + (k.status === 'rood' ? 'nog niets ingevuld' : 'mist ' + (k.ontbreekt.length > 3 ? k.ontbreekt.slice(0, 3).join(', ') + ' + ' + (k.ontbreekt.length - 3) : k.ontbreekt.join(', '))));
+      }), open.length > 15 ? el('div', null, '... en nog ' + (open.length - 15)) : null));
+      inh.push(el('p', { class: 'zacht' }, 'Na afronden staat het project op Ingemeten. Aanvullen kan daarna nog; deel het project dan opnieuw.'));
+      return dialoog('Inmeten afronden', inh, [{ tekst: 'Annuleren', waarde: null }, { tekst: open.length ? 'Toch afronden' : 'Afronden', klasse: 'hoofd', actie: function () { return doe('/api/afronden', { id: p.id }).then(function () { return 'ok'; }); } }]);
+    }).then(function (w) {
+      if (w !== 'ok') return;
+      return laadStand().then(function () { return laadProject(p.id); }).then(function () {
+        render(true);
+        return dialoog('Ingemeten', [el('p', null, 'Het project staat op Ingemeten. Bekijk het rapport, maak het exportbestand en stuur het project naar kantoor.')],
+          [{ tekst: 'Rapport', waarde: 'rapport' }, { tekst: 'Export opmeting', waarde: 'export' }, { tekst: 'Project delen', klasse: 'hoofd', waarde: 'delen' }]).then(function (x) {
+            if (x === 'rapport') ga('#/p/' + p.id + '/rapport');
+            if (x === 'export') exportDialoog(zicht().project);
+            if (x === 'delen') delen(p.id);
+          });
+      });
+    }).catch(function (e) { toast(e.message, 'fout'); });
+  }
+  /** Wens 17: het exportbestand (JSON met een eigen versienummer en een CSV voor Excel). */
+  function exportDialoog(p) {
+    eerstOpslaan().then(function () {
+      var fz = (zicht() || { project: p }).project.fase;
+      return fz === 'ingemeten' ? true : bevestig('Export opmeting', 'Het inmeten is nog niet afgerond. Toch exporteren? Het bestand bevat dan de stand van nu.', 'Toch exporteren');
+    }).then(function (ja) {
+      if (!ja) return;
+      var r = Lokaal.exportOpmeting(p.id, ROL), o = r.object;
+      return dialoog('Export opmeting', [el('p', null, 'De opmeting van ' + o.kozijnen.length + ' kozijnen (' + o.aantallen.nieuw + ' nieuw, ' + o.aantallen.vervalt + ' vervalt, ' + o.aantallen.met_afwijking + ' met een afwijking): per kozijn het merk, de plek, de vorm, alle maten per zijde, TS/TO, vakken, kozijnhout, kruismaten, opmerkingen, de namen van de foto\'s en de afwijkingen.'),
+        el('p', { class: 'zacht klein' }, r.json.naam + ' (' + getal(Math.round(r.json.tekst.length / 1024)) + ' kB, exportversie ' + o.opmeting + ') en ' + r.csv.naam + ' voor Excel.')],
+        [{ tekst: 'Sluiten', waarde: null }, { tekst: 'CSV voor Excel', actie: function () { bewaarAls(r.csv.blob, r.csv.naam); toast(r.csv.naam + ' opgeslagen.', 'ok'); return false; } },
+          { tekst: 'Exportbestand (JSON)', klasse: 'hoofd', actie: function () { bewaarAls(r.json.blob, r.json.naam); toast(r.json.naam + ' opgeslagen.', 'ok'); return false; } }]);
+    }).catch(function (e) { toast(e.message, 'fout'); });
+  }
+  /** Een kozijn van kantoor op vervalt / niet aanwezig (of terug), met een opmerking. */
+  function vervaltDialoog(k) {
+    if (k.vv) { doe('/api/vervalt', { id: k.id, aan: false }, 'Kozijn ' + k.merk + ' is weer aanwezig.').then(function () { return laadProject(S.projId); }).then(function () { render(true); }, function (e) { toast(e.message, 'fout'); }); return; }
+    var opm = el('textarea', { maxlength: 300, placeholder: 'bv. dichtgemetseld, al vervangen, hoort niet bij de opdracht', 'aria-label': 'Opmerking bij vervalt' });
+    dialoog('Vervalt / niet aanwezig', [el('p', null, 'Kozijn ' + k.merk + ' is er niet of hoeft niet ingemeten te worden. Het blijft in het project (kantoor ziet het in het afwijkingenrapport), maar telt niet meer mee bij wat nog mist.'), opm],
+      [{ tekst: 'Annuleren', waarde: null }, { tekst: 'Vervalt', klasse: 'hoofd', actie: function () { return doe('/api/vervalt', { id: k.id, aan: true, opm: opm.value }).then(function () { return 'ok'; }); } }]).then(function (w) {
+        if (w !== 'ok') return;
+        toast('Kozijn ' + k.merk + ' vervalt.', 'ok');
+        return laadProject(S.projId).then(function () { render(true); });
+      });
   }
   function archiveren(p) {
     doe('/api/k/archief', { id: p.id, aan: !p.archief }, p.archief ? 'Uit het archief gehaald.' : 'Gearchiveerd.').then(function () { return laadStand(); }).then(function () { return laadProject(p.id); }).then(function () { render(); }, function (e) { toast(e.message, 'fout'); });
@@ -997,7 +1129,10 @@
         var I = huidig(k), gek = k.id === o.gekozen || !!keuze[k.id];
         pad(I.poly);
         ctx.fillStyle = KLEUR_VLAK[k.status]; ctx.fill();
+        if (k.vv) ctx.setLineDash([6 / s, 4 / s]);   // 0.6: vervalt = gestippeld
         ctx.lineWidth = (gek ? 4 : k === hover ? 3 : 2) / s; ctx.strokeStyle = KLEUR[k.status]; ctx.stroke();
+        ctx.setLineDash([]);
+        if (k.bouw) { ctx.lineWidth = 1.5 / s; ctx.strokeStyle = '#1f5fa8'; pad(I.poly); ctx.save(); ctx.setLineDash([4 / s, 3 / s]); ctx.stroke(); ctx.restore(); }   // 0.6: nieuw op de bouw = blauw
         I.vakken.forEach(function (v) {
           if (!v.vulling) return;
           var tk = V.vulTeken(v.vulling.vulling, v.kader);
@@ -1093,7 +1228,7 @@
     }
     /** Wat er onder de muis ligt in Bewerken: greep, rand, TS/TO of het kozijn zelf (eerst het gekozen kozijn). */
     function pak(x, y) {
-      var m = [x, y], lijst = o.kozijnen.slice().sort(function (a, b) { return (b.id === o.gekozen) - (a.id === o.gekozen); }), i, r = null;
+      var m = [x, y], lijst = o.kozijnen.filter(function (k) { return !o.magBewerken || o.magBewerken(k); }).sort(function (a, b) { return (b.id === o.gekozen) - (a.id === o.gekozen); }), i, r = null;
       for (i = 0; i < lijst.length && !r; i++) {
         var k = lijst[i], I = ind(k), g = I.geo;
         grepen(g).some(function (q) { if (Math.hypot(scherm(q.p)[0] - x, scherm(q.p)[1] - y) < 11) { r = q.kant ? { soort: 'ellips', k: k, kant: q.kant } : q.hoek !== undefined ? { soort: 'hoek', k: k, i: q.hoek } : { soort: 'rand', k: k, i: q.rand }; return true; } return false; });
@@ -1172,7 +1307,8 @@
       if (o.modus === 'bewerken') {
         var h = pak(x, y);
         if (h && h.soort === 'lijn') { o.opLijnKies(h.k, h.seg); return; }
-        o.opKozijn(h ? h.k : null);
+        var rk = h || o.kantoor ? null : raak(x, y);   // de bouw: een kozijn van kantoor aantikken geeft een melding
+        o.opKozijn(h ? h.k : rk && rk.id ? rk : null);
         return;
       }
       var r = raak(x, y);
@@ -1285,7 +1421,7 @@
             sleep = { soort: ctrl(e) ? 'kopie' : 'verplaats', k: k, ids: ids2, p0: naarTek(p[0], p[1]) };
           } else if (!pan && (e.pointerType === 'mouse' || S.meerKiezen) && !k) sleep = { soort: 'kader', s0: [p[0], p[1]], p0: naarTek(p[0], p[1]), erbij: ctrl(e) || S.meerKiezen };
         }
-        if (o.kantoor && o.modus === 'bewerken') {
+        if ((o.kantoor || o.bouwTekenen) && o.modus === 'bewerken') {
           var h = pak(p[0], p[1]);
           if (h) { sleep = h; sleep.p0 = naarTek(p[0], p[1]); sleep.g0 = ind(h.k).geo; sleep.boog = h.soort === 'rand' && ctrl(e); }
         }
@@ -1404,11 +1540,19 @@
     S.keuze = (S.keuze || []).filter(function (id) { return ids[id]; });
     if (isKantoor() && S.modus === 'kiezen' && !S.keuze.length && gekozen) S.keuze = [gekozen.id];
     var spiegel = isKantoor() && S.gevelZijde[t.id] === 'binnen';
+    // 0.6 wens 18: na de vrijgave tekent de bouw zelf nieuwe kozijnen (rechthoek, rond, TS/TO, vulling); Bewerken alleen bij een kozijn dat de bouw nieuw gemaakt heeft
+    var bouwTekent = !isKantoor() && (p.fase || 'voorbereiding') !== 'voorbereiding';
+    if (!isKantoor() && !bouwTekent) S.modus = 'kiezen';
     function kiesLijst(l) { S.keuze = l; S.gekozen = l.length ? l[l.length - 1] : null; S.lijnKeuze = null; render(true); }
     var opties = {
       kozijnen: kz, voorstellen: voorstellen, gekozen: S.gekozen || (!isKantoor() ? S.laatst : null), lijn: lijnKeuze, modus: S.modus, kantoor: isKantoor(), keuze: S.keuze.slice(), spiegel: spiegel,
+      bouwTekenen: bouwTekent, magBewerken: function (k) { return isKantoor() || !!k.bouw; },
       opKozijn: function (k, erbij) {
-        if (!isKantoor()) { if (k) ga('#/p/' + p.id + '/k/' + k.id); return; }
+        if (!isKantoor()) {
+          if (S.modus === 'bewerken') { S.gekozen = k ? k.id : null; S.lijnKeuze = null; if (k && !k.bouw) toast('Bewerken kan alleen bij een kozijn dat je hier nieuw gemaakt hebt. De vorm van ' + k.merk + ' pas je aan in het invulblad (tab Vorm).'); render(true); return; }
+          if (k) ga('#/p/' + p.id + '/k/' + k.id);
+          return;
+        }
         if (erbij) {   // Ctrl + klik of Meer kiezen: erbij of eraf
           if (!k) return;
           var l = S.keuze.slice(), i = l.indexOf(k.id);
@@ -1487,7 +1631,20 @@
         el('button', { class: 'knop klein', type: 'button', onclick: function () { tekeningMenu(t, p); } }, 'Tekening ...')));
     } else {
       paneel.appendChild(el('h2', null, t.naam));
-      paneel.appendChild(el('div', { class: 'zacht klein' }, 'Tik op een kozijn om het in te meten. Daarna Terug naar tekening voor het volgende.'));
+      if (!bouwTekent) paneel.appendChild(el('div', { class: 'let klein' }, 'Dit project is nog niet vrijgegeven door kantoor: nieuwe kozijnen tekenen kan nog niet.'));
+      else {
+        paneel.appendChild(el('div', { class: 'gereedschap bouw-gereedschap' }, modusKnop('kiezen', 'Inmeten', 'Tik een kozijn om het in te meten'), modusKnop('rechthoek', 'Rechthoek', 'Een kozijn dat niet op de tekening staat (nieuw op de bouw)'),
+          modusKnop('rond', 'Rond kozijn', 'Cirkel (nieuw op de bouw)'), modusKnop('lijn', 'TS / TO', 'Tussenstijl of tussendorpel'), modusKnop('vulling', 'Vakvulling'),
+          modusKnop('bewerken', 'Bewerken', 'Alleen een kozijn dat je hier nieuw gemaakt hebt: hoeken en randen slepen, Ctrl + rand slepen = boog'),
+          el('button', { class: 'knop' + (S.ctrlVast ? ' aan' : ''), type: 'button', title: 'Doet alsof Ctrl ingedrukt is (rand slepen = boog)', onclick: function () { S.ctrlVast = !S.ctrlVast; render(true); } }, 'Ctrl vast'),
+          el('button', { class: 'knop', type: 'button', disabled: !S.terug, title: 'De laatste vormwijziging ongedaan maken', onclick: terugZetten }, '↶ Terug')));
+        if (S.modus === 'kiezen') paneel.appendChild(el('div', { class: 'zacht klein' }, 'Tik op een kozijn om het in te meten; daarna Terug naar tekening voor het volgende. Staat een kozijn niet op de tekening? Teken het met Rechthoek of Rond kozijn: het krijgt het volgende vrije merk en "nieuw op de bouw".'));
+        if (gekozen && S.modus !== 'kiezen') paneel.appendChild(el('div', { class: 'gekozen-vak' },
+          el('div', { class: 'rij tussen' }, el('h2', null, gekozen.merk), gekozen.bouw ? el('span', { class: 'kz-label nieuw' }, 'nieuw op de bouw') : st(gekozen.status)),
+          el('div', { class: 'knoppenrij' },
+            el('button', { class: 'knop hoofd', type: 'button', onclick: function () { ga('#/p/' + p.id + '/k/' + gekozen.id); } }, 'Openen'),
+            gekozen.bouw ? el('button', { class: 'knop gevaar', type: 'button', onclick: function () { kozijnWeg(gekozen); } }, 'Verwijderen') : null)));
+      }
     }
     paneel.appendChild(legenda);
     paneel.appendChild(el('div', { class: 'ruimte' }));
@@ -1519,7 +1676,7 @@
       return;
     }
     doe('/api/k/kozijn', geo ? { tekening: t.id, geo: geo } : { tekening: t.id, vorm: vorm, pts: pts }).then(function (j) {
-      toast('Kozijn ' + j.uit.merk + ' toegevoegd (alleen de vorm; de maten zijn leeg).', 'ok');
+      toast('Kozijn ' + j.uit.merk + ' toegevoegd' + (isKantoor() ? '' : ', nieuw op de bouw') + ' (alleen de vorm; de maten zijn leeg).', 'ok');
       S.gekozen = j.uit.id;
       return laadProject(S.projId);
     }).then(function () { render(true); }, function (e) { toast(e.message, 'fout'); });
@@ -1744,7 +1901,7 @@
   function kozijnWeg(k) {
     bevestig('Kozijn verwijderen', 'Kozijn ' + k.merk + ' verwijderen?' + (k.status !== 'rood' ? ' Er is al iets ingevuld (maten, foto\'s of opmerkingen); dat gaat mee weg uit het overzicht.' : ''), 'Verwijderen').then(function (ja) {
       if (!ja) return;
-      doe('/api/k/kozijnweg', { id: k.id, toch: true }, 'Verwijderd.').then(function () { S.gekozen = null; return laadProject(S.projId); }).then(function () { render(true); }, function (e) { toast(e.message, 'fout'); });
+      doe('/api/k/kozijnweg', { id: k.id, toch: true }, 'Verwijderd.').then(function () { S.gekozen = null; return laadProject(S.projId); }).then(function () { if (S.route && S.route.naam === 'kozijn') ga('#/p/' + S.projId + '/t/' + k.tekening); else render(true); }, function (e) { toast(e.message, 'fout'); });
     });
   }
   function tekeningMenu(t, p) {
@@ -2517,8 +2674,17 @@
       el('div', { class: 'inhoud' + (zijde === 'binnen' ? ' vanuit-binnen' : '') },
         el('div', { class: 'kruimel' }, el('a', { href: '#/' }, 'Projecten'), ' / ', el('a', { href: '#/p/' + p.id }, p.werknummer), t ? [' / ', el('a', { href: '#/p/' + p.id + '/t/' + t.id }, t.naam)] : null),
         el('div', { class: 'kz-kop' }, el('span', { class: 'merk' }, k.merk), stVak,
+          k.bouw ? el('span', { class: 'kz-label nieuw' }, 'nieuw op de bouw') : k.vv ? el('span', { class: 'kz-label vervalt' }, 'vervalt') : null,
           t ? el('button', { class: 'knop klein hoofd', type: 'button', onclick: terugNaarTekening }, 'Opslaan, terug naar ' + t.naam) : null,
-          isKantoor() ? el('button', { class: 'knop klein', type: 'button', onclick: function () { afdrukken([k], z); } }, 'Afdrukken') : null),
+          isKantoor() ? el('button', { class: 'knop klein', type: 'button', onclick: function () { afdrukken([k], z); } }, 'Afdrukken') : null,
+          // 0.6 wens 18: een kozijn van kantoor kan de bouw niet verwijderen, wel op vervalt zetten; een eigen nieuw kozijn wel verwijderen
+          !k.bouw && (p.fase || 'voorbereiding') !== 'voorbereiding' ? el('button', { class: 'knop klein', type: 'button', 'data-knop': 'vervalt', onclick: function () { vervaltDialoog(k); } }, k.vv ? 'Toch aanwezig' : 'Vervalt / niet aanwezig') : null,
+          k.bouw && !isKantoor() ? el('button', { class: 'knop klein gevaar', type: 'button', onclick: function () { kozijnWeg(k); } }, 'Verwijderen') : null),
+        k.vv ? el('div', { class: 'let vervalt-melding' }, 'Vervalt / niet aanwezig' + (k.vv.opm ? ': ' + k.vv.opm : '') + ' (' + rolNaam(k.vv.rol) + ' ' + tijd(k.vv.t) + '). Dit kozijn telt niet mee bij wat nog mist.') : null,
+        (function () {   // wens 16: wat je op het werk verandert, zie je meteen terug
+          var aw = (p.fase || 'voorbereiding') !== 'voorbereiding' && !k.bouw && !k.vv ? afwVan(k, t) : [];
+          return aw.length ? el('div', { class: 'afw-vak' }, el('b', null, 'Anders dan de voorbereiding: '), aw.map(function (a) { return a.tekst; }).join(' · ')) : null;
+        })(),
         k.plat ? el('div', { class: 'let plat-melding' }, 'Dit kozijn komt uit een plattegrond: de breedte en de TS staan in verhouding, de hoogte en de vorm zijn nog open. Vul de hoogte in (dan rekt het aanzicht mee), voeg zo nodig een TO, TS of boog toe. Een hoger zijlicht: tab Vorm, Stretch deel.') : null,
         zijde === 'binnen' ? el('div', { class: 'zijde-banner', role: 'status' }, 'Gezien vanuit binnen', el('span', null, 'gespiegeld · de maten van binnen')) : null,
         el('div', { class: 'kz-tabrij' }, zKnop, tabs),
@@ -3013,6 +3179,92 @@
       el('div', null, f.notitie || ''), el('div', { class: 'zacht klein' }, f.wacht ? 'Op dit toestel, nog niet verstuurd.' : rolNaam(f.rol) + ' ' + tijd(f.t))], knoppen, true);
   }
 
+  // ------------------------------------------------------------------ 0.6 wens 16: het opmeetrapport en het afwijkingenrapport (een pagina om af te drukken of als PDF op te slaan)
+  function rapportScherm() {
+    var z = zicht(), p = z.project, tk = {}, soort = S.rapport === 'afwijkingen' ? 'afwijkingen' : 'alles';
+    z.tekeningen.forEach(function (t) { tk[t.id] = t; });
+    var kz = z.kozijnen, af = {}, wie = {};
+    kz.forEach(function (k) {
+      af[k.id] = afwVan(k, tk[k.tekening]);
+      Object.keys(k.velden).forEach(function (s) { var v = k.velden[s]; if (v && v.rol === 'BOUW' && v.pc) wie[v.pc] = 1; });
+    });
+    var tel = { nieuw: 0, vervalt: 0, groen: 0, oranje: 0, rood: 0, afw: 0 };
+    kz.forEach(function (k) { if (k.bouw) tel.nieuw++; if (k.vv) tel.vervalt++; else tel[k.status]++; if (af[k.id].length) tel.afw++; });
+    var vw = document.documentElement.clientWidth || window.innerWidth, smalW = vw <= 760;
+    var knoppen = el('div', { class: 'rapport-knoppen knoppenrij' },
+      el('div', { class: 'laag-keuze knoppenrij', role: 'group', 'aria-label': 'Soort rapport' }, [['alles', 'Opmeetrapport'], ['afwijkingen', 'Afwijkingenrapport']].map(function (x) {
+        return el('button', { type: 'button', class: 'knop klein' + (soort === x[0] ? ' aan' : ''), 'data-rapport': x[0], onclick: function () { S.rapport = x[0]; render(); } }, x[1]);
+      })),
+      el('button', { class: 'knop hoofd', type: 'button', onclick: function () { if (!window.__geenPrint) window.print(); } }, 'Afdrukken of PDF'),
+      el('button', { class: 'knop', type: 'button', onclick: function () { exportDialoog(p); } }, 'Export opmeting'),
+      el('button', { class: 'knop', type: 'button', onclick: function () { ga('#/p/' + p.id); } }, 'Terug naar het project'));
+    // 1. voorblad
+    var rijen = [['Project', p.werknummer], ['Adres', p.adres], p.omschrijving ? ['Omschrijving', p.omschrijving] : null, ['Datum', datumLang()],
+      ['Fase', (O.FASENAAM[p.fase] || 'Voorbereiding') + (p.vrijgegeven ? ' · vrijgegeven ' + tijd(p.vrijgegeven) : '') + (p.ingemeten ? ' · ingemeten ' + tijd(p.ingemeten) : '')],
+      ['Ingemeten door', Object.keys(wie).join(', ') || p.ingemetenDoor || '–'], ['Gemaakt op', (S.stand.toestel.naam || 'toestel ' + S.stand.toestel.id) + ' (' + (isKantoor() ? 'kantoor' : 'bouw') + ')']].filter(function (x) { return x; });
+    var tal = [['Kozijnen', kz.length], ['Compleet', tel.groen], ['Deels', tel.oranje], ['Nog niets', tel.rood], ['Nieuw op de bouw', tel.nieuw], ['Vervalt', tel.vervalt], ['Met een afwijking', tel.afw]];
+    var lijstAf = kz.filter(function (k) { return af[k.id].length; });
+    var voorblad = el('section', { class: 'rapport-deel voorblad' },
+      el('h1', null, soort === 'afwijkingen' ? 'Afwijkingenrapport' : 'Opmeetrapport'),
+      el('p', { class: 'zacht' }, soort === 'afwijkingen' ? 'Wat op het werk anders bleek dan voorbereid: de vorm, TS/TO, vullingen, nieuwe en vervallen kozijnen, en maten die meer dan ' + getal(S.proj.afwijkingMm) + ' mm afwijken van de geschaalde tekening.'
+        : 'De uitkomst van het inmeten naast de voorbereiding van kantoor.'),
+      el('table', { class: 'rapport-kop' }, el('tbody', null, rijen.map(function (x) { return el('tr', null, el('th', null, x[0]), el('td', null, String(x[1]))); }))),
+      el('div', { class: 'rapport-tal' }, tal.map(function (x) { return el('div', null, el('b', null, String(x[1])), el('span', null, x[0])); })),
+      el('h2', null, 'Afwijkingen (' + lijstAf.length + ')'),
+      lijstAf.length ? el('table', { class: 'rapport-afw' }, el('thead', null, el('tr', null, el('th', null, 'Merk'), el('th', null, 'Tekening'), el('th', null, 'Wat is anders'))),
+        el('tbody', null, lijstAf.map(function (k) {
+          return el('tr', { class: 'afw-' + af[k.id][0].soort }, el('td', null, el('b', null, k.merk)), el('td', null, (tk[k.tekening] || {}).naam || ''), el('td', null, af[k.id].map(function (a) { return el('div', null, a.tekst); })));
+        }))) : el('p', null, 'Geen afwijkingen: de opmeting is gelijk aan de voorbereiding.'));
+    // 2. per tekening: voorbereiding en opmeting naast elkaar
+    var tekDelen = z.tekeningen.map(function (t) {
+      var k2 = kz.filter(function (k) { return k.tekening === t.id; }), B = smalW ? Math.max(280, vw - 40) : 560, Hh = Math.round(B * 0.7);
+      return el('section', { class: 'rapport-deel rapport-tek' }, el('h2', null, t.naam, el('span', { class: 'zacht' }, (t.gebruik === 'plattegrond' ? 'plattegrond' : 'gevel') + ' · ' + k2.length + ' kozijnen' + (t.schaal ? '' : ' · geen schaal: alleen de vorm'))),
+        el('div', { class: 'naast' },
+          el('figure', null, el('figcaption', null, 'Voorbereiding (kantoor)'), tekDuim(t, k2, 'voor', B, Hh).doek),
+          el('figure', null, el('figcaption', null, 'Opmeting (bouw)'), tekDuim(t, k2, 'opmeting', B, Hh).doek)),
+        laagLegenda('opmeting'));
+    });
+    // 3. per kozijn een blad
+    var bladen = soort === 'afwijkingen' ? [] : kz.map(function (k) { return rapportBlad(k, tk[k.tekening], af[k.id], smalW ? vw - 24 : 680); });
+    return [kop('Rapport', p.werknummer, '#/p/' + p.id), el('div', { class: 'inhoud rapport' },
+      el('div', { class: 'kruimel' }, el('a', { href: '#/' }, 'Projecten'), ' / ', el('a', { href: '#/p/' + p.id }, p.werknummer), ' / rapport'),
+      knoppen, el('div', { class: 'rapport-print-kop' }, 'Inmeten · ' + p.werknummer + ' · ' + p.adres), voorblad, tekDelen, bladen)];
+  }
+  /** Een blad per kozijn: de tekening met de maten (buiten en, als ingevuld, binnen), de onderdelen, het kozijnhout, kruismaten, opmerkingen en foto's. */
+  function rapportBlad(k, t, aw, breedte) {
+    var kb = M.heeftZijde(k, 'binnen') ? kozijnZijde(k, 'binnen') : null;
+    var ond = k.onderdelen.filter(function (o) { return o.soort !== 'Kruismaat'; }).map(function (o) {
+      return o.soort + (o.soort === 'Vulling' ? ': ' + o.vulling : o.soort === 'Ronding/boog' ? ' (' + (o.boogsoort === 'in' ? 'binnen de hoogte' : 'bovenop') + ')' : '') + (o.positie ? ' ' + getal(o.positie) + ' mm' + (o.vanaf ? ' vanaf ' + o.vanaf : '') : '') + ondExtraTekst(o) + (o.opm ? ' (' + o.opm + ')' : '');
+    });
+    var hout = [['LS', 'hout_ls'], ['RS', 'hout_rs'], ['BD', 'hout_bd'], ['OD', 'hout_od']].filter(function (x) { return waarde(k, x[1]); }).map(function (x) { return x[0] + ' ' + waarde(k, x[1]); });
+    var tel = { TS: 0, TO: 0 };
+    k.onderdelen.filter(function (o) { return o.soort === 'TS' || o.soort === 'TO'; }).forEach(function (o) { var n = o.soort + (++tel[o.soort]); if (o.hout) hout.push(n + ' ' + o.hout); });
+    var kruis = kruisRegels(k).map(function (x) { return 'vanuit buiten: ' + x.tekst; }).concat(kb ? kruisRegels(kb).map(function (x) { return 'vanuit binnen: ' + x.tekst; }) : []);
+    var overig = [];
+    velden().forEach(function (v) { if (['Binnen sponning', 'Buiten sponning', 'Kozijnhout'].indexOf(v.groep) >= 0 || !geldt(k, v)) return; var w = waarde(k, v.sleutel); if (w) overig.push(v.label + ' ' + w + (v.soort === 'getal' ? ' mm' : '')); });
+    var fotos = k.fotos.filter(function (f) { return f.bestand && !f.wacht; }).map(function (f) {
+      var img = el('img', { alt: 'foto ' + (f.soort || ''), loading: 'lazy' });
+      haalUrl(f.bestand).then(function (u) { img.src = u; }, function () { img.alt = 'foto staat niet op dit toestel'; });
+      return el('figure', null, img, el('figcaption', null, (f.soort || '') + (f.notitie ? ' · ' + f.notitie : '')));
+    });
+    function regel(titel, inh) { return el('div', { class: 'rapport-regel' }, el('b', null, titel + ': '), inh); }
+    var tb = Math.min(breedte, kb ? 520 : 680);
+    return el('section', { class: 'rapport-deel rapport-blad' + (aw.length ? ' met-afw' : '') },
+      el('div', { class: 'rij tussen' }, el('h2', null, 'Kozijn ' + k.merk, el('span', { class: 'zacht' }, (t ? t.naam : '') + (k.plat ? ' · uit de plattegrond' : ''))),
+        el('div', { class: 'rij' }, k.bouw ? el('span', { class: 'kz-label nieuw' }, 'nieuw op de bouw') : k.vv ? el('span', { class: 'kz-label vervalt' }, 'vervalt') : null, st(k.status))),
+      el('div', { class: 'zacht klein' }, 'Ingemeten: ' + M.zijdeTekst(M.zijdeStatus(k, compleetLijst())) + (k.ontbreekt.length && !k.vv ? ' · nog nodig: ' + k.ontbreekt.join(', ') : '')),
+      aw.length ? el('div', { class: 'afw-vak' }, el('b', null, 'Afwijkingen: '), aw.map(function (a) { return a.tekst; }).join(' · ')) : null,
+      el('div', { class: 'naast' },
+        el('figure', null, el('figcaption', null, 'Vanuit buiten'), tekeningVak(k, { sets: MSETS, breedte: tb, maxH: 360, maxB: 420, afdruk: true, nodig: nodigVan(k) })),
+        kb ? el('figure', null, el('figcaption', null, 'Vanuit binnen (gespiegeld)'), tekeningVak(kb, { sets: MSETS, breedte: tb, maxH: 360, maxB: 420, afdruk: true, nodig: nodigVan(kb) })) : null),
+      regel('Onderdelen', ond.length ? ond.join('; ') : 'geen'),
+      regel('Kozijnhout', hout.length ? hout.join(' · ') : 'niet ingevuld'),
+      kruis.length ? regel('Kruismaten', kruis.join(' | ')) : null,
+      overig.length ? regel('Overige maten', overig.join(' · ')) : null,
+      regel('Opmerkingen', k.opmerkingen.length ? k.opmerkingen.map(function (o) { return o.tekst + ' (' + rolNaam(o.rol) + ' ' + tijd(o.t) + ')'; }).join(' | ') : 'geen'),
+      fotos.length ? el('div', { class: 'pfotos rapport-fotos' }, fotos) : null);
+  }
+
   // ------------------------------------------------------------------ afdrukken
   function afdrukken(lijst, z) {
     if (!lijst.length) { toast('Niets om af te drukken.'); return; }
@@ -3104,11 +3356,15 @@
       });
     }
     vulZr();
+    var afwMm = el('input', { type: 'text', inputmode: 'numeric', value: String(S.stand.afwijkingMm || O.STANDAARD_MM), 'aria-label': 'Afwijking melden vanaf (mm)', 'data-veld': 'afwijkingMm', disabled: !kan });
+    var afwBlok = [el('h3', { style: 'margin-top:16px' }, 'Afwijkingenrapport'),
+      el('p', { class: 'zacht klein' }, 'Een gemeten breedte of hoogte die meer afwijkt dan dit van de maat uit de schaal van de tekening, komt in het afwijkingenrapport (alleen bij een geschaalde tekening). ' + (kan ? 'Gaat mee in het projectbestand.' : 'Dit kiest kantoor.')),
+      el('label', { class: 'veld' }, el('span', null, 'Afwijking melden vanaf (mm)'), afwMm)];
     blokken.push(el('div', { class: 'blok' }, el('h2', null, 'Wanneer is een kozijn compleet (groen)?'),
       el('p', { class: 'zacht' }, kan ? 'Vink de velden aan die ingevuld moeten zijn. Niets ingevuld = rood, deels = oranje. Een groep (vet) telt alle maten van de tekening van die soort: de hoofdmaten boven, onder, links en rechts, de kettingmaten per vak bij een TS of TO, en de pijlhoogte van een boog. Deze keuze gaat mee in het projectbestand: de bouw neemt hem over bij het inlezen.'
         : 'Dit kiest kantoor. Het komt mee met het projectbestand van kantoor en wordt bij het inlezen overgenomen.'),
       el('h3', null, 'Ingemeten vanaf welke zijde'), el('p', { class: 'zacht klein' }, 'De maten van het kozijn kun je vanuit buiten en vanuit binnen invullen (schakelaar bovenaan het invulblad). Compleet is het als de aangevinkte maten op deze zijde(n) allemaal ingevuld zijn.'), zrk,
-      el('h3', null, 'Welke velden'), vinkjes,
+      el('h3', null, 'Welke velden'), vinkjes, afwBlok,
       kan ? [el('h3', { style: 'margin-top:16px' }, 'Herkenning in DXF: kozijnmaten (mm)'),
         el('div', { class: 'vier' }, el('label', { class: 'veld' }, el('span', null, 'kleinste breedte'), hk[0]), el('label', { class: 'veld' }, el('span', null, 'grootste breedte'), hk[1]),
           el('label', { class: 'veld' }, el('span', null, 'kleinste hoogte'), hk[2]), el('label', { class: 'veld' }, el('span', null, 'grootste hoogte'), hk[3])),
@@ -3116,7 +3372,7 @@
         el('button', {
           class: 'knop hoofd', type: 'button', onclick: function () {
             var lijst = [].slice.call(vinkjes.querySelectorAll('input:checked')).map(function (i) { return i.getAttribute('data-s'); });
-            doe('/api/k/instellingen', { compleet: lijst, zijdeRegel: zr, herkenning: { minB: hk[0].value, maxB: hk[1].value, minH: hk[2].value, maxH: hk[3].value } }, 'Opgeslagen.')
+            doe('/api/k/instellingen', { compleet: lijst, zijdeRegel: zr, afwijkingMm: afwMm.value, herkenning: { minB: hk[0].value, maxB: hk[1].value, minH: hk[2].value, maxH: hk[3].value } }, 'Opgeslagen.')
               .then(laadStand).then(function () { if (S.projId) return laadProject(S.projId); }).then(function () { render(true); }, function (e) { toast(e.message, 'fout'); });
           }
         }, 'Opslaan')] : null));
