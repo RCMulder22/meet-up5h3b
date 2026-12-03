@@ -328,7 +328,172 @@
     return { x: mm / d, y: mm / d * oudKy };
   }
 
+  // ------------------------------------------------------------------ 0.5 wens 22: vanuit binnen = de vorm gespiegeld (links-rechts). Opgeslagen wordt altijd vanuit buiten.
+  var LR = { links: 'rechts', rechts: 'links' };
+  function r4(x) { return Math.round(x * 10000) / 10000; }
+  function isGetal(x) { return x !== undefined && x !== null && x !== '' && isFinite(Number(x)); }
+  /** 'Draaiend links' wordt 'Draaiend rechts' (en terug); 'links' wordt 'rechts'. */
+  function spiegelNaam(s) { return String(s === undefined || s === null ? '' : s).replace(/\b(links|rechts)\b/, function (m) { return LR[m]; }); }
+  /** Het midden (x) waarom gespiegeld wordt: het midden van de romp. */
+  function spiegelAs(geo) { var r = romp(geo); return r[0] + r[2]; }
+  function spiegelGeo(geo, as) {
+    if (!geo) return geo;
+    if (geo.soort === 'ellips') return { soort: 'ellips', c: [geo.c[0], geo.c[1]], rx: geo.rx, ry: geo.ry };
+    if (as === undefined) as = spiegelAs(geo);
+    return { soort: 'hoeken', hoeken: geo.hoeken.map(function (p) { return [r4(as - p[0]), p[1]]; }), bogen: JSON.parse(JSON.stringify(geo.bogen || {})) };
+  }
+  /** Een onderdeel zoals de andere zijde het ziet: een TS op f komt op 1 - f, de aansluiting van een TO links/rechts wisselt, een vulling links wordt rechts. */
+  function spiegelOnderdeel(o) {
+    var r = {}, x, soort = o.onderdeel || o.soort;   // een onderdeel (soort) of een wijziging uit de wachtrij (onderdeel)
+    for (x in o) if (o.hasOwnProperty(x)) r[x] = o[x];
+    if (LR[o.vanaf]) r.vanaf = LR[o.vanaf];
+    if (soort === 'TS' && isGetal(o.f)) r.f = r4(1 - Number(o.f));
+    if (soort === 'TO') { delete r.begin; delete r.eind; if (o.eind !== undefined) r.begin = o.eind; if (o.begin !== undefined) r.eind = o.begin; }
+    if ((soort === 'Vulling' || soort === 'Kruismaat') && isGetal(o.vx)) r.vx = r4(1 - Number(o.vx));
+    if (soort === 'Vulling' && o.vulling) r.vulling = spiegelNaam(o.vulling);
+    return r;
+  }
+  /** Het hele kozijn gespiegeld (punten, vorm, aanzicht, onderdelen); de velden blijven zoals ze zijn. Twee keer spiegelen = hetzelfde. */
+  function spiegelKozijn(k) {
+    var c = {}, x;
+    for (x in k) if (k.hasOwnProperty(x)) c[x] = k[x];
+    var g = geoVan(k), as = spiegelAs(g);
+    c.pts = (k.pts || []).map(function (p) { return [r4(as - p[0]), p[1]]; });
+    if (k.geo) c.geo = spiegelGeo(k.geo, k.geo.soort === 'hoeken' ? as : undefined);
+    if (k.aanzicht && k.aanzicht.hoeken) c.aanzicht = { hoeken: k.aanzicht.hoeken.map(function (p) { return [r4(1 - p[0]), p[1]]; }) };
+    c.onderdelen = (k.onderdelen || []).map(spiegelOnderdeel);
+    return c;
+  }
+  /** Het kozijn zoals een zijde het ziet: vanuit buiten = zoals opgeslagen; vanuit binnen = gespiegeld, met de maten van binnen (zonder 'vb.'). */
+  function zijde(k, z) {
+    if (z !== 'binnen') return k;
+    var c = spiegelKozijn(k);
+    c.velden = M.zijdeVelden(k.velden, 'binnen');
+    c.zijde = 'binnen';
+    delete c.maten; delete c.status; delete c.ontbreekt; delete c.reken;
+    return c;
+  }
+
+  // ------------------------------------------------------------------ 0.5 wens 15: Stretch deel / Stretch geheel, snappen
+  /** De richting naar buiten van rand i (ook bij een hol kozijn): uit de draairichting van de omtrek. */
+  function buitenNormaal(h, i) {
+    var a = 0, n = h.length;
+    for (var j = 0; j < n; j++) { var p = h[j], q = h[(j + 1) % n]; a += p[0] * q[1] - q[0] * p[1]; }
+    var p1 = h[i], q1 = h[(i + 1) % n], dx = q1[0] - p1[0], dy = q1[1] - p1[1], L = Math.hypot(dx, dy) || 1;
+    return a > 0 ? [dy / L, -dx / L] : [-dy / L, dx / L];
+  }
+  /** Is rand i recht liggend ('x') of staand ('y')? Anders null. */
+  function randRichting(h, i, tol) {
+    var p = h[i], q = h[(i + 1) % h.length];
+    if (Math.abs(p[1] - q[1]) <= tol && Math.abs(p[0] - q[0]) > tol) return 'liggend';
+    if (Math.abs(p[0] - q[0]) <= tol && Math.abs(p[1] - q[1]) > tol) return 'staand';
+    return null;
+  }
+  /** Dubbele punten en punten midden op een rechte lijn eruit: een sprong die weer op een lijn staat, verdwijnt. */
+  function opschonen(h, bogen, tol) {
+    var l = h.map(function (p, i) { return { p: [p[0], p[1]], b: Number((bogen || {})[i]) || 0 }; }), weer = true;
+    while (weer && l.length > 3) {
+      weer = false;
+      for (var i = 0; i < l.length; i++) {
+        var n = l.length, a = l[(i - 1 + n) % n], b = l[i], c = l[(i + 1) % n];
+        if (Math.hypot(a.p[0] - b.p[0], a.p[1] - b.p[1]) <= tol) { a.b = a.b || b.b; l.splice(i, 1); weer = true; break; }
+        var kruis = (b.p[0] - a.p[0]) * (c.p[1] - a.p[1]) - (b.p[1] - a.p[1]) * (c.p[0] - a.p[0]), L = Math.hypot(c.p[0] - a.p[0], c.p[1] - a.p[1]) || 1;
+        if (!a.b && !b.b && Math.abs(kruis) / L <= tol) { l.splice(i, 1); weer = true; break; }
+      }
+    }
+    var bo = {};
+    l.forEach(function (x, i) { if (x.b) bo[i] = x.b; });
+    return { hoeken: l.map(function (x) { return x.p; }), bogen: bo };
+  }
+  /** Stretch geheel: rand i (recht) en alle randen die dezelfde kant op kijken (de hele zijde, ook met sprongen) schuiven d op langs hun normaal. */
+  function stretchGeheel(h, bogen, i, d, tol) {
+    var n0 = buitenNormaal(h, i), mee = {}, n = h.length;
+    for (var j = 0; j < n; j++) {
+      var nj = buitenNormaal(h, j);
+      if (Number((bogen || {})[j])) continue;
+      if (Math.abs(nj[0] - n0[0]) < 1e-6 && Math.abs(nj[1] - n0[1]) < 1e-6) { mee[j] = true; mee[(j + 1) % n] = true; }
+    }
+    var nh = h.map(function (p, j) { return mee[j] ? [p[0] + n0[0] * d, p[1] + n0[1] * d] : [p[0], p[1]]; });
+    return opschonen(nh, bogen, tol);
+  }
+  /** Stretch deel: van rand i (recht) alleen het stuk van a tot b (afstand vanaf het begin van de rand) d opschuiven langs de normaal.
+      Er komen hoekpunten bij (een sprong); staat het stuk weer op een lijn met de buren, dan gaan ze er weer uit. */
+  function stretchDeel(h, bogen, i, a, b, d, tol) {
+    var n = h.length, p = h[i], q = h[(i + 1) % n], L = Math.hypot(q[0] - p[0], q[1] - p[1]), u = [(q[0] - p[0]) / L, (q[1] - p[1]) / L], nn = buitenNormaal(h, i);
+    var l = h.map(function (x, j) { return { p: [x[0], x[1]], b: Number((bogen || {})[j]) || 0 }; });
+    a = Math.max(0, Math.min(L, a)); b = Math.max(0, Math.min(L, b));
+    if (b - a <= tol) return { hoeken: h.map(function (x) { return [x[0], x[1]]; }), bogen: JSON.parse(JSON.stringify(bogen || {})) };
+    function pt(t, uit) { return [p[0] + u[0] * t + (uit ? nn[0] * d : 0), p[1] + u[1] * t + (uit ? nn[1] * d : 0)]; }
+    var nieuw = [];
+    if (a <= tol) l[i].p = pt(0, true); else nieuw.push({ p: pt(a, false), b: 0 }, { p: pt(a, true), b: 0 });
+    if (b >= L - tol) l[(i + 1) % n].p = pt(L, true); else nieuw.push({ p: pt(b, true), b: 0 }, { p: pt(b, false), b: 0 });
+    l[i].b = 0;
+    l.splice.apply(l, [i + 1, 0].concat(nieuw));
+    var bo = {};
+    l.forEach(function (x, j) { if (x.b) bo[j] = x.b; });
+    return opschonen(l.map(function (x) { return x.p; }), bo, tol);
+  }
+  /** De stukken van rand i: geknipt op de TS (liggende rand) of TO (staande rand) die erop uitkomen. segs = lijnen() in dezelfde coordinaten.
+      Geeft de knippunten als afstand vanaf het begin van de rand, oplopend, met 0 en de lengte erbij. */
+  function randStukken(h, i, segs, tol) {
+    var n = h.length, p = h[i], q = h[(i + 1) % n], L = Math.hypot(q[0] - p[0], q[1] - p[1]), r = [0, L], rr = randRichting(h, i, tol);
+    if (!rr) return r;
+    var u = [(q[0] - p[0]) / L, (q[1] - p[1]) / L];
+    (segs || []).forEach(function (s) {
+      var t = null;
+      if (rr === 'liggend' && s.soort === 'TS' && (Math.abs(s.y1 - p[1]) <= tol || Math.abs(s.y2 - p[1]) <= tol)) t = (s.x1 - p[0]) * u[0];
+      if (rr === 'staand' && s.soort === 'TO' && (Math.abs(s.x1 - p[0]) <= tol || Math.abs(s.x2 - p[0]) <= tol)) t = (s.y1 - p[1]) * u[1];
+      if (t !== null && t > tol && t < L - tol) r.push(t);
+    });
+    r.sort(function (x, y) { return x - y; });
+    return r.filter(function (x, j) { return !j || x - r[j - 1] > tol; });
+  }
+  /** Snappen: w springt op de dichtstbijzijnde kandidaat binnen tol. Geeft { w, op } (op = de kandidaat, of null). */
+  function snap(w, kandidaten, tol) {
+    var beste = null, bd = tol;
+    (kandidaten || []).forEach(function (c) { var d = Math.abs(c - w); if (d <= bd) { bd = d; beste = c; } });
+    return beste === null ? { w: w, op: null } : { w: beste, op: beste };
+  }
+  /** Na een andere romp (Stretch): de plek f van TS en TO en de plek vx/vy van vullingen en kruismaten zo omrekenen dat ze in de tekening blijven staan.
+      Voorbij de nieuwe rand schuiven ze mee. R = { x1, x2, yt, yb } oud en nieuw. Geeft [{ o, f } of { o, vx, vy }] voor wat verandert. */
+  function herrekenPlekken(onderdelen, Ro, Rn) {
+    var r = [];
+    function cl(x, lo, hi) { return r4(Math.max(lo, Math.min(hi, x))); }
+    onderdelen.forEach(function (o) {
+      if ((o.soort === 'TS' || o.soort === 'TO') && isGetal(o.f)) {
+        var f = o.soort === 'TS' ? cl((xVan(Ro, Number(o.f)) - Rn.x1) / (Rn.x2 - Rn.x1), 0.03, 0.97) : cl((Rn.yb - yVan(Ro, Number(o.f))) / (Rn.yb - Rn.yt), 0.03, 0.97);
+        if (Math.abs(f - Number(o.f)) > 1e-4) r.push({ o: o, f: f });
+      }
+      if ((o.soort === 'Vulling' || o.soort === 'Kruismaat') && isGetal(o.vx) && isGetal(o.vy)) {
+        var vx = cl((xVan(Ro, Number(o.vx)) - Rn.x1) / (Rn.x2 - Rn.x1), 0.01, 0.99), vy = cl((Rn.yb - yVan(Ro, Number(o.vy))) / (Rn.yb - Rn.yt), 0.01, 0.99);
+        if (Math.abs(vx - Number(o.vx)) > 1e-4 || Math.abs(vy - Number(o.vy)) > 1e-4) r.push({ o: o, vx: vx, vy: vy });
+      }
+    });
+    return r;
+  }
+  /** Het aanzicht (kozijn uit een plattegrond): hoeken in 0..1 van het eigen kader; zonder aanzicht een rechthoek. */
+  function aanzichtVan(k) { return k.aanzicht && Array.isArray(k.aanzicht.hoeken) && k.aanzicht.hoeken.length >= 3 ? k.aanzicht.hoeken : [[0, 0], [1, 0], [1, 1], [0, 1]]; }
+  /** Een aanzicht nakijken en terugbrengen naar 0..1 van zijn kader (of null als het niet klopt). */
+  function controleerAanzicht(a) {
+    if (!a || !Array.isArray(a.hoeken)) return null;
+    var h = a.hoeken.filter(function (p) { return Array.isArray(p) && p.length >= 2 && isFinite(Number(p[0])) && isFinite(Number(p[1])); }).map(function (p) { return [Number(p[0]), Number(p[1])]; });
+    if (h.length < 3 || h.length > 300) return null;
+    var K = kader(h), w = K[2] - K[0], hh = K[3] - K[1];
+    if (!(w > 0) || !(hh > 0)) return null;
+    return { hoeken: h.map(function (p) { return [r4((p[0] - K[0]) / w), r4((p[1] - K[1]) / hh)]; }) };
+  }
+  /** De kruismaten van een kozijn (wens 20), elk bij zijn vak (punt vx/vy in de romp) of over het hele kozijn (zonder punt). */
+  function kruismaten(k, I) {
+    return k.onderdelen.filter(function (o) { return o.soort === 'Kruismaat'; }).map(function (o) {
+      if (!isGetal(o.vx) || !isGetal(o.vy)) return { o: o, vak: -1 };
+      return { o: o, vak: vakBij(I.vakken, xVan(I.R, Number(o.vx)), yVan(I.R, Number(o.vy))) };
+    });
+  }
+
   window.Vorm = {
+    spiegelNaam: spiegelNaam, spiegelGeo: spiegelGeo, spiegelOnderdeel: spiegelOnderdeel, spiegelKozijn: spiegelKozijn, zijde: zijde,
+    buitenNormaal: buitenNormaal, randRichting: randRichting, opschonen: opschonen, stretchGeheel: stretchGeheel, stretchDeel: stretchDeel, randStukken: randStukken, snap: snap,
+    herrekenPlekken: herrekenPlekken, aanzichtVan: aanzichtVan, controleerAanzicht: controleerAanzicht, kruismaten: kruismaten,
     VULLINGEN: VULLINGEN, VULKORT: VULKORT,
     kader: kader, inVeelhoek: inVeelhoek, snijV: snijV, snijU: snijU, isRechthoek: isRechthoek, normaal: normaal,
     boogPunten: boogPunten, omtrek: omtrek, vormNaam: vormNaam, romp: romp, rompVak: rompVak, geoVan: geoVan, bovenBoog: bovenBoog, verschuif: verschuif, controleerGeo: controleerGeo,

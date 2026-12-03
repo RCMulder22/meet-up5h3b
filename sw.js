@@ -1,8 +1,8 @@
-/* Inmeten 0.4 - service worker: de app werkt ook zonder netwerk (na een keer openen met netwerk).
+/* Inmeten 0.5 - service worker: de app werkt ook zonder netwerk (na een keer openen met netwerk).
    Eerst het netwerk (zodat een nieuwe versie meteen komt), zonder netwerk de bewaarde kopie. De gegevens zelf staan in IndexedDB, niet hier.
    Bij een nieuwe versie: CACHE ophogen. */
 'use strict';
-var CACHE = 'inmeten-0.4';
+var CACHE = 'inmeten-0.5';
 var SCHIL = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/maten.js', 'js/vorm.js', 'js/dxf.js', 'js/opslag.js', 'js/voorbeeld.js', 'js/app.js',
   'img/favicon.png', 'img/icoon-192.png', 'img/icoon-512.png', 'img/icoon-maskable-512.png', 'img/apple-touch-icon.png'];
 self.addEventListener('install', function (e) {

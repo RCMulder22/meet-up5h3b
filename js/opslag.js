@@ -11,7 +11,7 @@
 'use strict';
 (function () {
   var M = window.Maten, V = window.Vorm;
-  var VERSIE = '0.4', FORMAAT = 1;
+  var VERSIE = '0.5', FORMAAT = 1;
   var KAN = 'KAN', BOUW = 'BOUW';
   var RE_ID = /^[A-Za-z0-9_\-]{6,64}$/;
   var RE_WERK = /^[A-Za-z0-9][A-Za-z0-9\-_.\/ ]{0,29}$/;
@@ -19,7 +19,7 @@
   var RE_BESTAND = /^[0-9a-f]{16,64}\.(png|jpg|json)$/;
   var STANDAARD_HERKENNING = { minB: 300, maxB: 6000, minH: 300, maxH: 4000 };
   var MAX_HIST = 100;
-  var EXTRA = ['f', 'begin', 'eind', 'vx', 'vy', 'vulling', 'tek', 'boogsoort', 'breedte', 'diepte', 'dieptemaat', 'dieptevanaf', 'hout', 'zijde'];   // 0.4: onderdelen uit de tekening (plek van TS/TO, aansluiting, vulling)
+  var EXTRA = ['f', 'begin', 'eind', 'vx', 'vy', 'vulling', 'tek', 'boogsoort', 'breedte', 'diepte', 'dieptemaat', 'dieptevanaf', 'hout', 'zijde', 'werk'];   // 0.4: onderdelen uit de tekening (plek van TS/TO, aansluiting, vulling); 0.5: werk (kruismaat binnen- of buitenwerks)
 
   /** De extra velden van een onderdeel (uit het scherm of een bestand) nakijken; geeft een schoon object. */
   function onderdeelExtra(w, soort) {
@@ -39,6 +39,13 @@
       if (r.vx === undefined || r.vy === undefined) throw Fout('Een vulling zonder plek in het kozijn.');
       r.vulling = String(w.vulling || '');
       if (V.VULLINGEN.indexOf(r.vulling) < 0) throw Fout('Kies de vulling van het vak (bv. vast glas of draaiend).');
+    }
+    if (soort === 'Kruismaat') {   // 0.5 wens 20: de diagonalen van een vak (punt vx/vy in het vak) of van het hele kozijn (geen punt); binnenwerks of buitenwerks
+      var kx = deel(w.vx, -0.5, 1.5), ky = deel(w.vy, -0.5, 1.5);
+      if ((kx === undefined) !== (ky === undefined)) throw Fout('Een kruismaat met een halve plek in het kozijn.');
+      r.vx = kx === undefined ? '' : kx; r.vy = ky === undefined ? '' : ky;
+      r.werk = String(w.werk || 'binnen');
+      if (r.werk !== 'binnen' && r.werk !== 'buiten') throw Fout('Kies bij de kruismaat binnenwerks of buitenwerks.');
     }
     if (soort === 'Ronding/boog') {   // wens 12: boog bovenop (op) of binnen de hoogte (in); f = de plek uit vrij tekenen (op: pijl als deel van de hoogte, in: aanzet vanaf onder)
       var fb = deel(w.f, 0.01, 0.99); if (fb !== undefined) r.f = fb;
@@ -127,6 +134,7 @@
     }).then(function (r) {
       L.toestel = r[0] || { id: rnd(6), naam: '' };
       L.instellingen = r[1] || {};
+      M.zetZijdeRegel(L.instellingen.zijdeRegel);
       var lijst = r[2] || [];
       if (!r[0]) DB.put('kv', 'toestel', L.toestel).catch(function () { });
       L.projecten = {};
@@ -178,7 +186,7 @@
     var velden = {};
     Object.keys(k.velden).forEach(function (s) { var v = k.velden[s]; velden[s] = { w: v.w, n: v.n, t: v.t, rol: v.rol, pc: v.pc || '' }; });
     return {
-      id: k.id, tekening: k.tekening, merk: k.merk, vorm: k.vorm, pts: kloon(k.pts), geo: k.geo ? kloon(k.geo) : null, velden: velden,
+      id: k.id, tekening: k.tekening, merk: k.merk, vorm: k.vorm, pts: kloon(k.pts), geo: k.geo ? kloon(k.geo) : null, aanzicht: k.aanzicht ? kloon(k.aanzicht) : null, velden: velden,
       onderdelen: lijstOp(k.onderdelen).filter(function (o) { return !o.weg; }).map(function (o) {
         var r = { id: o.id, soort: o.soort, positie: o.positie, vanaf: o.vanaf, opm: o.opm, n: o.n, t: o.t, rol: o.rol };
         EXTRA.forEach(function (x) { if (o[x] !== undefined && o[x] !== '') r[x] = o[x]; });
@@ -210,7 +218,7 @@
       });
     return {
       versie: VERSIE, rol: rol, rolNaam: rolNaam(rol), proef: false, servertijd: nuIso(), projecten: projecten,
-      velden: kloon(M.VELDEN), groepen: M.GROEPEN.map(function (g) { return { sleutel: g, label: M.GROEPLABEL[g] }; }), compleet: c, tolerantie: M.TOLERANTIE,
+      velden: kloon(M.VELDEN), groepen: M.GROEPEN.map(function (g) { return { sleutel: g, label: M.GROEPLABEL[g] }; }), compleet: c, zijdeRegel: M.zijdeRegel(), tolerantie: M.TOLERANTIE,
       onderdeelSoorten: M.ONDERDEEL_SOORTEN.slice(), vanaf: M.VANAF.slice(), fotoSoorten: M.FOTO_SOORTEN.slice(), herkenning: h,
       toestel: { id: L.toestel.id, naam: L.toestel.naam }, opslag: L.opslag
     };
@@ -435,6 +443,7 @@
     dx = Math.max(-kr[0], Math.min(t.w - kr[2], dx)); dy = Math.max(-kr[1], Math.min(t.h - kr[3], dy));   // de kopie blijft op de tekening
     var c = controleerPunten({ geo: V.verschuif(g, dx, dy) }, t), merk = volgendMerk(p), id = 'Z' + rnd(12);
     var n = { id: id, gemaakt: nuIso(), gm: gm(), tekening: t.id, merk: merk, vorm: c.vorm, pts: c.pts, geo: c.geo, weg: false, n: ++p.n, velden: {}, onderdelen: {}, fotos: {}, opmerkingen: {} };
+    if (k.aanzicht) n.aanzicht = kloon(k.aanzicht);
     meta(n, rol); nieuweVersie(n);
     var nieuwId = {};
     Object.keys(k.onderdelen).forEach(function (oid) { var o = k.onderdelen[oid]; if (!o.weg && ['TS', 'TO', 'Ronding/boog', 'Vulling'].indexOf(o.soort) >= 0) nieuwId[oid] = 'o' + rnd(12); });
@@ -487,10 +496,17 @@
     k.merk = merk; k.n = ++p.n; meta(k, rol); nieuweVersie(k);
     return bewaar(p).then(function () { return null; });
   }
+  /** De vorm van een kozijn. Kantoor: alles. 0.5 (wens 15, Stretch in het invulblad): ook de bouw past de vorm aan (geo), of het aanzicht van een kozijn uit een plattegrond. */
   function kozijnVorm(rol, d) {
-    moetKantoor(rol);
-    var p = projectVan(d.id, 'kozijnen'), k = moetKozijn(p, d.id), c = controleerPunten(d, moetTekening(p, k.tekening));
-    k.vorm = c.vorm; k.pts = c.pts; if (c.geo) k.geo = c.geo; else delete k.geo;
+    if (!d.geo && d.aanzicht === undefined) moetKantoor(rol);
+    var p = projectVan(d.id, 'kozijnen'), k = moetKozijn(p, d.id);
+    if (d.aanzicht !== undefined) {
+      if (d.aanzicht === null) delete k.aanzicht;
+      else { var a = V.controleerAanzicht(d.aanzicht); if (!a) throw Fout('Het aanzicht van het kozijn klopt niet.'); k.aanzicht = a; }
+    } else {
+      var c = controleerPunten(d, moetTekening(p, k.tekening));
+      k.vorm = c.vorm; k.pts = c.pts; if (c.geo) k.geo = c.geo; else delete k.geo;
+    }
     k.n = ++p.n; meta(k, rol); nieuweVersie(k);
     return bewaar(p).then(function () { return null; });
   }
@@ -635,6 +651,10 @@
     if (w[0] < 50 || w[2] < 50 || w[1] <= w[0] || w[3] <= w[2] || w[1] > 50000 || w[3] > 50000) throw Fout('De kozijnmaten voor de herkenning kloppen niet (kleinste minstens 50 mm, grootste groter dan kleinste, hooguit 50.000 mm).');
     L.instellingen.compleet = lijst;
     L.instellingen.herkenning = { minB: w[0], maxB: w[1], minH: w[2], maxH: w[3] };
+    if (d.zijdeRegel !== undefined) {   // 0.5 (wens 22): ingemeten als buiten, binnen, een van beide (standaard) of beide compleet is
+      if (M.ZIJDEREGELS.indexOf(d.zijdeRegel) < 0) throw Fout('Kies wanneer een kozijn ingemeten is: buiten, binnen, een van beide of beide.');
+      L.instellingen.zijdeRegel = d.zijdeRegel; M.zetZijdeRegel(d.zijdeRegel);
+    }
     return DB.put('kv', 'instellingen', L.instellingen).then(function () { return null; });
   }
   function toestelNaam(naam) {
@@ -692,7 +712,7 @@
       var doc = kloon(p);
       delete doc.gedaan; delete doc.gedeeld; delete doc.ingelezen;
       var inhoud = { soort: 'inmeten-project', formaat: FORMAAT, versie: VERSIE, gemaakt: nuIso(), van: { toestel: L.toestel.id, naam: wie(), rol: rol || '' },
-        compleet: compleet(), project: doc, bestanden: bestanden, ontbreekt: missen };
+        compleet: compleet(), zijdeRegel: M.zijdeRegel(), project: doc, bestanden: bestanden, ontbreekt: missen };
       var tekst = JSON.stringify(inhoud);
       p.gedeeld = { t: nuIso() };
       return bewaar(p).then(function () { return { naam: bestandsnaam(p), blob: new Blob([tekst], { type: 'application/json' }), grootte: tekst.length, missen: missen.length }; });
@@ -714,7 +734,7 @@
     a.v = b.v; a.hist = samenH(a.hist, b.hist); a.t = b.t; a.rol = b.rol; a.pc = b.pc;
     if (p) a.n = ++p.n;
   }
-  var VELD_W = ['w'], OND = ['soort', 'positie', 'vanaf', 'opm', 'weg'].concat(EXTRA), KOZ = ['merk', 'vorm', 'pts', 'geo'], TEK = ['naam', 'schaal', 'gebruik'], INFO = ['werknummer', 'adres', 'omschrijving', 'archief'];
+  var VELD_W = ['w'], OND = ['soort', 'positie', 'vanaf', 'opm', 'weg'].concat(EXTRA), KOZ = ['merk', 'vorm', 'pts', 'geo', 'aanzicht'], TEK = ['naam', 'schaal', 'gebruik'], INFO = ['werknummer', 'adres', 'omschrijving', 'archief'];
 
   function schoonTekst(s, max) { s = String(s === null || s === undefined ? '' : s); return s.length > max ? s.substring(0, max) : s; }
   /** Het project uit een bestand nakijken: ids, teksten, getallen. Wat niet klopt gaat eruit, met een melding. */
@@ -752,6 +772,7 @@
         EXTRA.forEach(function (x) { delete o[x]; if (ex[x] !== undefined) o[x] = ex[x]; });
       });
       if (k.geo) { try { var t = doc.tekeningen[k.tekening]; k.geo = V.controleerGeo(k.geo, t.w, t.h); k.pts = V.omtrek(k.geo); k.vorm = V.vormNaam(k.geo); } catch (e) { delete k.geo; } }
+      if (k.aanzicht) { k.aanzicht = V.controleerAanzicht(k.aanzicht); if (!k.aanzicht) delete k.aanzicht; }   // 0.5: het aanzicht van een kozijn uit een plattegrond
       Object.keys(k.fotos).forEach(function (s) { var f = k.fotos[s]; if (!RE_ID.test(s) || !f || !RE_BESTAND.test(String(f.bestand || ''))) { delete k.fotos[s]; return; } f.id = s; f.notitie = schoonTekst(f.notitie, 300); });
       Object.keys(k.opmerkingen).forEach(function (s) { var o = k.opmerkingen[s]; if (!RE_ID.test(s) || !o) { delete k.opmerkingen[s]; return; } o.id = s; o.tekst = schoonTekst(o.tekst, 1000); });
     });
@@ -799,6 +820,10 @@
         L.instellingen.compleet = cl;
         naar = DB.put('kv', 'instellingen', L.instellingen);
         meldingen.push('De lijst voor compleet (groen) van kantoor is overgenomen.');
+      }
+      if (rol === BOUW && inh.van && inh.van.rol === KAN && M.ZIJDEREGELS.indexOf(inh.zijdeRegel) >= 0 && inh.zijdeRegel !== M.zijdeRegel()) {   // 0.5: ook de zijderegel
+        L.instellingen.zijdeRegel = inh.zijdeRegel; M.zetZijdeRegel(inh.zijdeRegel);
+        naar = naar.then(function () { return DB.put('kv', 'instellingen', L.instellingen); });
       }
       var merken = {};
       actieveKozijnen(p).forEach(function (k) { var m = String(k.merk).toLowerCase(); if (merken[m]) meldingen.push('Merk ' + k.merk + ' staat twee keer in het project. Geef een van beide op kantoor een ander merk.'); merken[m] = 1; });
@@ -899,7 +924,7 @@
 
   /** Alles van dit toestel wissen: terug naar leeg (de keuze kantoor/bouw en licht/donker blijven). */
   function wisAlles() {
-    return DB.leeg().then(function () { L.projecten = {}; L.instellingen = {}; L.toestel = { id: rnd(6), naam: L.toestel ? L.toestel.naam : '' }; return DB.put('kv', 'toestel', L.toestel); });
+    return DB.leeg().then(function () { L.projecten = {}; L.instellingen = {}; M.zetZijdeRegel('een'); L.toestel = { id: rnd(6), naam: L.toestel ? L.toestel.naam : '' }; return DB.put('kv', 'toestel', L.toestel); });
   }
   function opslagGebruik() {
     if (navigator.storage && navigator.storage.estimate) return navigator.storage.estimate().catch(function () { return null; });

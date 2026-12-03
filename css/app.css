@@ -465,7 +465,9 @@ pre.meldingen { white-space: pre-wrap; background: var(--vlak2); padding: 10px; 
 .overzicht-kaarten .kaart { text-align: left; }
 @media (max-width: 760px) {
   .kz-nav .knop { padding-left: 10px; padding-right: 10px; }
-  .gereedschap { grid-template-columns: 1fr 1fr 1fr; }
+  .gereedschap { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .gereedschap .knop { min-width: 0; padding-left: 6px; padding-right: 6px; white-space: normal; }
+  .tek-vak { grid-template-columns: minmax(0, 1fr); }
 }
 .kz-tek.vrij { touch-action: none; cursor: crosshair; }
 .kz-tek.vrij .mvak, .kz-tek.vrij .kz-ond { pointer-events: none; }
@@ -482,3 +484,38 @@ pre.meldingen { white-space: pre-wrap; background: var(--vlak2); padding: 10px; 
 @media (max-width: 760px) { .kz-tabs button { flex: 1 1 auto; padding: 8px 10px; font-size: 14px; } }
 .kz-tabs .foto-knop { margin-left: auto; background: var(--goud); color: var(--op-goud); border-color: var(--goud); border-radius: 8px; margin-bottom: 6px; font-weight: 700; }
 @media (max-width: 760px) { .kz-tabs .foto-knop { flex: 0 0 auto; } }
+/* 0.5 wens 22: de schakelaar vanuit buiten / vanuit binnen; vanuit binnen een andere tint, zodat je het niet mist */
+:root { --maat-kruis: #2e7d4f; --binnen-tint: #e8f1fb; --binnen-rand: #1d5fae; }
+[data-thema="donker"] { --maat-kruis: #6fcf97; --binnen-tint: #16263a; --binnen-rand: #7fb0ec; }
+.kz-tabrij { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; padding-top: 4px; }
+.kz-tabrij .kz-tabs { flex: 1 1 360px; margin-bottom: 0; }
+.inhoud.vanuit-binnen .kz-tabrij { background: var(--binnen-tint); }
+.zijde-keuze { display: inline-flex; border: 1px solid var(--invoer-lijn); border-radius: var(--rond-knop); overflow: hidden; background: var(--vlak); flex: none; margin-bottom: 6px; }
+.zijde-keuze button { min-height: 44px; padding: 6px 12px; background: var(--vlak); color: var(--tekst); border: 0; border-left: 1px solid var(--invoer-lijn); font-size: 15px; font-family: var(--letter); cursor: pointer; }
+.zijde-keuze button:first-child { border-left: 0; }
+.zijde-keuze button.aan { background: var(--tekst); color: var(--bg); font-weight: 700; }
+.zijde-keuze button.binnen.aan { background: var(--binnen-rand); color: #fff; }
+.zijde-banner { background: var(--binnen-tint); border: 2px solid var(--binnen-rand); color: var(--binnen-rand); border-radius: 8px; padding: 10px 14px; margin: 0 0 10px; font-family: var(--letter-kop); font-size: 22px; font-weight: 700; display: flex; align-items: baseline; gap: 6px 14px; flex-wrap: wrap; }
+.zijde-banner span { font-size: 14px; font-weight: 400; color: var(--tekst); }
+.inhoud.vanuit-binnen .tek-blok { background: var(--binnen-tint); border-color: var(--binnen-rand); }
+.mp-zijde { background: var(--binnen-rand); color: #fff; border-radius: 4px; padding: 1px 7px; font-size: 13px; font-weight: 700; }
+.zijde-stand { display: inline-block; margin-top: 4px; }
+.gevel-zijde { margin: -4px 0 12px; gap: 8px; }
+.gevel-zijde .zijde-keuze { margin-bottom: 0; }
+@media (max-width: 760px) {
+  .kz-tabrij { gap: 6px; }
+  .kz-tabrij .kz-tabs { flex-basis: 100%; }
+  .zijde-keuze { width: 100%; margin-bottom: 0; }
+  .zijde-keuze button { flex: 1 1 50%; }
+  .zijde-banner { font-size: 18px; padding: 8px 12px; }
+}
+/* 0.5 wens 15: Stretch deel / geheel en TS/TO slepen in het invulblad, met de hulplijn van het snappen */
+.kz-tek.stretch { touch-action: none; cursor: grab; }
+.kz-tek .snaplijn { stroke: #1f5fa8; stroke-width: 1; stroke-dasharray: 5 4; }
+.kz-tek .stretch-vorm { fill: rgba(191, 155, 95, .14); stroke: var(--goud); stroke-width: 2.4; stroke-dasharray: 7 4; }
+.kz-tek .stretch-lijn { stroke: var(--goud); stroke-width: 6; stroke-linecap: round; }
+/* 0.5 wens 20: kruismaat */
+.kz-tek .kz-kruis.klikbaar { cursor: pointer; }
+.kruis-regel { font-size: 14px; }
+/* 0.5 wens 24: meer kozijnen gekozen */
+.meer-vak h2 { margin: 0; }
