@@ -915,7 +915,9 @@ h1 .fase { margin-left: 6px; font-size: 14px; }
 [data-thema="donker"] { --wv-actief: #ff5a6e; --wv-actief-tekst: #111111; --wv-leeg-rand: #e3c22e; --wv-ok: #5fd18a; --wv-let: #ffb25c; --wv-let-bg: #3d2608; --wv-fout: #ff8a96; --wv-fout-bg: #43121a; --wv-paneel: #111317; }
 body.tw-blad { overflow: hidden; overscroll-behavior: none; }
 body.tw-blad #app { position: fixed; left: 0; right: 0; top: 0; bottom: 0; display: flex; flex-direction: column; background: var(--vlak); }
-body.tw-blad #meldingen { top: 58px; bottom: auto; }
+body.tw-blad #meldingen { left: 8px; transform: none; width: calc(100vw - 70px); max-width: 520px; }   /* 1.2.1 (B9): boven de strook (plek in app.js), niet over de zoomknop */
+body.tw-blad .toast { padding: 8px 12px; font-size: 14px; }
+body.tw-bouw:not(.tw-blad) #meldingen { bottom: 74px; }   /* boven de tabs onderin */
 body.tw-blad .knop { min-height: 44px; }
 .tw-scherm { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .tw-top { flex: 0 0 52px; display: flex; align-items: center; padding: 0 2px; background: var(--vlak); border-bottom: 1px solid var(--lijn); }
@@ -940,7 +942,7 @@ body.tw-blad .knop { min-height: 44px; }
 .tw-lijst { top: 4px; right: 4px; background: var(--vlak2); border: 1px solid var(--lijn); }
 .tw-zoom { bottom: 26px; right: 4px; background: var(--vlak2); border: 1px solid var(--lijn); }
 .tw-cap { left: 10px; right: 54px; bottom: 3px; font-size: 13px; font-weight: 700; color: var(--wv-actief); pointer-events: none; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tw-cap.rust { color: var(--zacht); font-weight: 600; }
+.tw-cap.rust { color: var(--zacht); font-weight: 600; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .tw-stap { top: 52px; left: 50%; transform: translateX(-50%); min-height: 44px; border-radius: 22px; border: 0; background: var(--goud); color: var(--op-goud); font: 700 14px var(--letter); padding: 0 16px; white-space: nowrap; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.2); }
 .tw-tekuit { top: 52px; right: 4px; }
 .tw-werkvlak.teken { touch-action: none; }
@@ -1007,6 +1009,8 @@ body.tw-blad .knop { min-height: 44px; }
 .tw-vel-in .blok { border: 0; padding: 0; margin: 0 0 14px; background: none; }
 .tw-vel-in .blok > h2 { font-size: 16px; }
 .tw-vel-in .maten { grid-template-columns: minmax(0, 1fr); }
+.tw-vel-in .maat.breed { grid-column: 1 / -1; }   /* 1.2.1 (B17): geen tweede, smalle kolom naast een keuzeveld */
+.maat input::placeholder { color: var(--zacht); opacity: .55; font-weight: 400; font-style: italic; }
 .tw-vel-in .knop.klein { min-height: 44px; }
 .tw-snel { margin-bottom: 8px; align-items: center; }
 .tw-mcat { font-size: 12px; font-weight: 800; color: var(--zacht); margin: 12px 0 2px; text-transform: uppercase; letter-spacing: .4px; }
@@ -1065,3 +1069,43 @@ body.tw-bouw .knop.klein { min-height: 44px; }
 .tw-scherm .st.oranje, body.tw-bouw .st.oranje { color: var(--wv-let); }   /* 1.2: leesbaar (contrast 4,5:1) */
 :root:has(body.tw-bouw) { scroll-padding: 60px 0 76px; }   /* 1.2: niets valt achter de balk boven of de tabs onderin */
 .tw-werkvlak.met-stap .tw-schets { top: 100px; }
+/* ------------------------------------------------------------------ 1.2.1 (B5): het werkvlak ook dwars (telefoon gedraaid): de schets links, het cijferblok of de strook rechts; niets scrolt */
+.tw-onder { display: contents; }
+@media (orientation: landscape) and (max-height: 500px) {
+  body.tw-blad .tw-scherm { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 44%); grid-template-rows: 48px minmax(0, 1fr); }
+  body.tw-blad .tw-top { grid-column: 1 / -1; grid-row: 1; }
+  body.tw-blad .tw-werkvlak { grid-column: 1; grid-row: 2; }
+  body.tw-blad .tw-onder { grid-column: 2; grid-row: 2; display: flex; flex-direction: column; justify-content: flex-end; min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-left: 1px solid var(--lijn); background: var(--vlak); padding-right: env(safe-area-inset-right); }
+  body.tw-blad .tw-onder .tw-strook { flex: 1 1 auto; flex-wrap: wrap; align-content: flex-end; overflow: visible; border-top: 0; }
+  body.tw-blad .tw-onder .tw-pn { border-top-width: 3px; padding-top: 4px; padding-bottom: 6px; }
+  body.tw-blad .tw-onder .tw-pn-kop { min-height: 28px; }
+  body.tw-blad .tw-onder .tw-getal { height: 42px; line-height: 38px; font-size: 28px; margin-top: 2px; }
+  body.tw-blad .tw-kp { grid-template-rows: repeat(4, 44px); gap: 4px; margin-top: 4px; }
+  body.tw-blad .tw-vel { height: auto; top: 0; border-radius: 0; }
+  body.tw-blad .tw-werkvlak.met-vel .tw-schets { bottom: 24px; }
+  body.tw-blad #meldingen { left: 8px; transform: none; width: min(56vw, 480px); }
+}
+/* 1.2.1 (B3, B10, B21): de controle in het cijferblok, de vakjes in de schets, het klaar-blad en de lijst */
+.tw-melding.twee { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.3; }
+.tw-melding.fout { background: var(--wv-fout-bg); color: var(--wv-fout); }
+.tw-ctrl:empty { display: none; }
+.kz-tek .mvak.wv.afw-let:not(.bewerk) .mvak-r { fill: var(--wv-let-bg); stroke: var(--wv-let); stroke-width: 2.4; }
+.kz-tek .mvak.wv.afw-let:not(.bewerk) .mvak-t { fill: var(--wv-let); }
+.kz-tek .mvak.wv.afw-fout:not(.bewerk) .mvak-r { fill: var(--wv-fout-bg); stroke: var(--wv-fout); stroke-width: 2.6; }
+.kz-tek .mvak.wv.afw-fout:not(.bewerk) .mvak-t { fill: var(--wv-fout); }
+.tw-ctrlvak { border-radius: 8px; padding: 8px 10px; margin: 8px 0; font-size: 14px; background: var(--wv-let-bg); color: var(--wv-let); }
+.tw-ctrlvak.fout { background: var(--wv-fout-bg); color: var(--wv-fout); }
+.tw-ctrlvak > div { margin-top: 3px; }
+.tw-klaar .afw-vak > div.fout { color: var(--wv-fout); font-weight: 700; }
+.tw-klaar .afw-vak > div.let { color: var(--wv-let); font-weight: 700; }
+.kz-label.nameten { margin-left: 6px; font-size: 12px; font-weight: 800; border-radius: 10px; padding: 1px 7px; background: var(--wv-let-bg); color: var(--wv-let); vertical-align: 1px; }
+.kz-label.nameten.fout { background: var(--wv-fout-bg); color: var(--wv-fout); }
+.afronden-lijst summary { cursor: pointer; min-height: 40px; display: flex; align-items: center; font-weight: 700; }
+.afronden-lijst-in { max-height: 34vh; overflow-y: auto; }
+.tw-zoek { width: 100%; min-height: 46px; margin: 10px 0 4px; font-size: 17px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--lijn); background: var(--vlak2); color: var(--tekst); }
+.tw-stipuitleg { margin: 6px 0; }
+.tw-stipleg { margin-right: 10px; white-space: nowrap; }
+/* 1.2.1 (B18): in het werkvlak staat de titel Inspreken al in de kop van het paneel */
+.tw-vel .spraak-vak > h2 { display: none; }
+.tw-vel .foto-knoppen { display: none; }
+.tw-kzrij.verborgen { display: none !important; }   /* 1.2.1 (B20): zoeken op merk */

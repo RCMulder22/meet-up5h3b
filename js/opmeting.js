@@ -136,6 +136,18 @@
     return r;
   }
   function aantalBogen(g) { return g.soort === 'hoeken' ? Object.keys(g.bogen || {}).filter(function (i) { return Number(g.bogen[i]); }).length : 0; }
+  /** 1.2.1 (B12): de plek van een vak in woorden uit de indeling zelf (links, rechts, midden; boven, onder), zodat het linker van twee vakken "links" heet
+      ook als de TS niet in het midden staat. Lukt dat niet, dan plekWoord. */
+  function vakWoord(k, o) {
+    try {
+      var I = V.indeling(k), x = I.vullingen.filter(function (y) { return y.o.id === o.id; })[0], R = I.R, vak = x && x.vak >= 0 ? I.vakken[x.vak] : null;
+      if (!vak || I.vakken.length < 2) return plekWoord(o.vx, o.vy);
+      var w = R.x2 - R.x1, h = R.yb - R.yt, u1 = (vak.kader[0] - R.x1) / w, u2 = (vak.kader[2] - R.x1) / w, t1 = (vak.kader[1] - R.yt) / h, t2 = (vak.kader[3] - R.yt) / h, e = 0.02;
+      var hw = u1 <= e && u2 >= 1 - e ? '' : u1 <= e ? 'links' : u2 >= 1 - e ? 'rechts' : 'midden', vw = t1 <= e && t2 >= 1 - e ? '' : t1 <= e ? 'boven' : t2 >= 1 - e ? 'onder' : 'midden';
+      var r = [hw, vw].filter(function (s) { return s; }).join(' ').replace('midden midden', 'midden');
+      return r || plekWoord(o.vx, o.vy);
+    } catch (e2) { return plekWoord(o.vx, o.vy); }
+  }
   function plekWoord(vx, vy) {
     var a = Number(vx), b = Number(vy), h = !isFinite(a) ? '' : a < 0.4 ? 'links' : a > 0.6 ? 'rechts' : 'midden', v = !isFinite(b) ? '' : b < 0.4 ? 'onder' : b > 0.6 ? 'boven' : '';
     return [h, v].filter(function (x) { return x; }).join(' ') || 'midden';
@@ -224,9 +236,10 @@
         else if ((a.boogsoort || 'op') !== (o.boogsoort || 'op')) zeg('boog', 'Boog nu ' + (o.boogsoort === 'in' ? 'binnen de hoogte' : 'bovenop') + ' (was ' + (a.boogsoort === 'in' ? 'binnen de hoogte' : 'bovenop') + ')');
       }
       if (o.soort === 'Vulling') {
-        if (!a) zeg('vulling', 'Vulling erbij (' + plekWoord(o.vx, o.vy) + '): ' + o.vulling);
-        else if (a.vulling !== o.vulling) zeg('vulling', 'Vulling anders (' + plekWoord(o.vx, o.vy) + '): ' + a.vulling + ' wordt ' + o.vulling);
-        else if ((a.draait || '') !== (o.draait || '')) zeg('vulling', 'Draairichting anders (' + plekWoord(o.vx, o.vy) + '): ' + DRAAIT[a.draait || ''] + ' wordt ' + DRAAIT[o.draait || '']);   // 1.0 wens 39
+        var vwd = vakWoord(k, o);
+        if (!a) zeg('vulling', 'Vulling erbij (' + vwd + '): ' + o.vulling);
+        else if (a.vulling !== o.vulling) zeg('vulling', 'Vulling anders (' + vwd + '): ' + a.vulling + ' wordt ' + o.vulling);
+        else if ((a.draait || '') !== (o.draait || '')) zeg('vulling', 'Draairichting anders (' + vwd + '): ' + DRAAIT[a.draait || ''] + ' wordt ' + DRAAIT[o.draait || '']);   // 1.0 wens 39
       }
     });
     lo.forEach(function (a) {

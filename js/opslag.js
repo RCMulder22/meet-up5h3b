@@ -11,7 +11,7 @@
 'use strict';
 (function () {
   var M = window.Maten, V = window.Vorm, O = window.Opmeting, K = window.Koppel, F = window.Fase, OP = window.Opname;
-  var VERSIE = '1.2', FORMAAT = 1;
+  var VERSIE = '1.2.1', FORMAAT = 1;
   var KAN = 'KAN', BOUW = 'BOUW';
   var RE_ID = /^[A-Za-z0-9_\-]{6,64}$/;
   var RE_WERK = /^[A-Za-z0-9][A-Za-z0-9\-_.\/ ]{0,29}$/;
@@ -484,9 +484,14 @@
     if (Math.max.apply(null, xs) - Math.min.apply(null, xs) <= 0 || Math.max.apply(null, ys) - Math.min.apply(null, ys) <= 0) throw Fout('Het kozijn heeft geen breedte of hoogte.');
     return { vorm: vorm, pts: r };
   }
-  function volgendMerk(p) {
+  /** Het volgende vrije merk (K + nummer). ruim (1.2.1, B6, de bouw): over alles wat dit toestel van het project kent: ook kozijnen die in deze stand
+      verborgen zijn (een dag van een ander toestel), oude merken en de kozijnen in de vaste opnames. Een echt weggehaald kozijn geeft zijn merk vrij. Zo krijgt een nieuw kozijn op de bouw nooit
+      een merk dat kantoor of een ander toestel al gebruikt. */
+  function volgendMerk(p, ruim) {
     var max = 0;
-    actieveKozijnen(p).forEach(function (k) { var m = /^K(\d+)$/.exec(k.merk || ''); if (m && +m[1] > max) max = +m[1]; });
+    function zie(m0) { var m = /^K(\d+)$/i.exec(String(m0 || '')); if (m && +m[1] > max) max = +m[1]; }
+    (ruim ? Object.keys(p.kozijnen).map(function (x) { return p.kozijnen[x]; }).filter(function (k) { return !k.weg || k.wegStand; }) : actieveKozijnen(p)).forEach(function (k) { zie(k.merk); if (ruim) (k.wasMerk || []).forEach(zie); });
+    if (ruim) Object.keys(p.opnames || {}).forEach(function (o) { var kp = p.opnames[o].kopie; ((kp && kp.kozijnen) || []).forEach(function (k) { zie(k.merk); }); });
     var n = max + 1;
     return 'K' + (n < 10 ? '0' : '') + n;
   }
@@ -511,7 +516,7 @@
     }
     var merkIn = String(d.merk || '');
     if (merkIn && !RE_MERK.test(merkIn)) throw Fout('Een merk heeft letters en cijfers (hooguit 20 tekens), bv. K01 of 1.03.');
-    var c = controleerPunten(d, t), merk = merkIn || volgendMerk(p);
+    var c = controleerPunten(d, t), merk = merkIn || volgendMerk(p, rol === BOUW);
     merkVrij(p, merk, null);
     var id = 'Z' + rnd(12);
     var k = { id: id, gemaakt: nuIso(), gm: gm(), tekening: t.id, merk: merk, vorm: c.vorm, pts: c.pts, weg: false, n: ++p.n, velden: {}, onderdelen: {}, fotos: {}, opmerkingen: {} };
@@ -740,10 +745,13 @@
     if (soort === 'verder') {
       var x = (p.opnames || {})[String(d.van || '')];
       if (!x || x.status !== 'klaar' || !x.kopie) throw Fout('Kies de vaste opname waar je op verder gaat.');
-      van = x.id; zetStand(p, x.kopie.kozijnen, rol);
+      van = x.id;
+      var inStand = {}; x.kopie.kozijnen.forEach(function (k) { inStand[k.id] = 1; });
+      var verborgen = actieveKozijnen(p).filter(function (k) { return k.bouw && !inStand[k.id]; }).map(function (k) { return k.merk; });   // 1.2.1 (B6): wat in deze stand niet meedoet
+      zetStand(p, x.kopie.kozijnen, rol);
     } else zetStand(p, null, rol);
     var o = nieuweOpname(p, rol, soort, van, d.tijd);
-    return bewaar(p).then(function () { return { id: o.id }; });
+    return bewaar(p).then(function () { return { id: o.id, verborgen: verborgen || [] }; });
   }
   /** Een algemene opmerking bij de opname van vandaag (niet bij een kozijn). */
   function opnameOpm(rol, d) {
@@ -815,9 +823,17 @@
       EXTRA.forEach(function (x) { if (x === 'tek') return; if (leeg(d2[x])) delete o[x]; else o[x] = d2[x]; });
       reg(o);
     }
+    // 1.2.1 (B6): een kozijn dat alleen verborgen was (wegStand: verder op een andere dag) en in deze stand wel staat, komt terug met zijn eigen nummer en merk
+    if (doel) doel.forEach(function (s) {
+      var k0 = p.kozijnen[s.id];
+      if (!k0 || !k0.weg || !k0.wegStand || !p.tekeningen[k0.tekening] || p.tekeningen[k0.tekening].weg) return;
+      k0.weg = false; delete k0.wegStand; delete k0.wegT;
+      try { merkVrij(p, k0.merk, k0.id); } catch (e) { k0.wasMerk = (k0.wasMerk || []).concat([k0.merk]); k0.merk = volgendMerk(p, true); }
+      meta(k0, rol); nieuweVersie(k0);
+    });
     actieveKozijnen(p).forEach(function (k) {
       var s = doel ? perId[k.id] : null, t = p.tekeningen[k.tekening];
-      if (k.bouw && !s) { k.weg = true; k.wegT = nuIso(); return; }   // nieuw van de bouw: niet in deze stand (het blijft in de vaste opnames)
+      if (k.bouw && !s) { k.weg = true; k.wegT = nuIso(); k.wegStand = true; return; }   // nieuw van de bouw: niet in deze stand (het blijft in de vaste opnames); 1.2.1 (B6): wegStand = alleen hier verborgen, niet echt verwijderd
       if (doel && !s) return;                                           // later door kantoor toegevoegd: blijft
       var dv = s ? s.velden : {};
       Object.keys(k.velden).forEach(function (x) { zetVeld(k, x, dv[x] ? dv[x].w : ''); });
@@ -857,7 +873,7 @@
       var k0 = p.kozijnen[s.id], t = p.tekeningen[s.tekening];
       if ((k0 && !k0.weg) || !t || t.weg || !s.bouw) return;
       var id = 'Z' + rnd(12), merk = s.merk, c;
-      try { merkVrij(p, merk, null); } catch (e) { merk = volgendMerk(p); }
+      try { merkVrij(p, merk, null); } catch (e) { merk = volgendMerk(p, true); }
       try { c = controleerPunten({ geo: s.geo || V.geoVan(s) }, t); } catch (e) { return; }
       var k = { id: id, gemaakt: nuIso(), gm: gm(), tekening: t.id, merk: merk, vorm: c.vorm, pts: c.pts, geo: c.geo, weg: false, n: ++p.n, velden: {}, onderdelen: {}, fotos: {}, opmerkingen: {}, bouw: true, bouwVan: kloon(s.bouwVan) || { door: wie(), tijd: nuIso() } };
       if (s.aanzicht) k.aanzicht = kloon(s.aanzicht);
@@ -1225,7 +1241,10 @@
     naam = String(naam || '').trim();
     if (naam.length > 40 || /[\u0000-\u001f]/.test(naam)) throw Fout('Een naam van hooguit 40 tekens.');
     L.toestel.naam = naam;
-    return DB.put('kv', 'toestel', L.toestel);
+    // 1.2.1 (B18): de opnames van dit toestel die nog de oude naam (of 'toestel ...') dragen, krijgen de nieuwe naam (ook in het projectbestand voor kantoor)
+    var oud = [];
+    if (naam) Object.keys(L.projecten).forEach(function (pid) { var p = L.projecten[pid], hier = false; Object.keys(p.opnames || {}).forEach(function (id) { var o = p.opnames[id]; if (o.toestel === L.toestel.id && o.door !== naam) { o.door = naam; hier = true; } }); if (hier) oud.push(p); });
+    return Promise.all(oud.map(bewaar)).then(function () { return DB.put('kv', 'toestel', L.toestel); });
   }
 
   // ------------------------------------------------------------------ export naar Excel (CSV met ; zoals de pc-versie)
@@ -1447,7 +1466,7 @@
         var dubbel = Object.keys(L.projecten).filter(function (x) { return L.projecten[x].info.werknummer.toLowerCase() === doc.info.werknummer.toLowerCase(); })[0];
         if (dubbel) meldingen.push('Op dit toestel staat al een ander project met werknummer ' + doc.info.werknummer + ' (niet uit dit bestand). Het bestand is als apart project ingelezen; kijk welke je houdt.');
         p = doc; p.gedaan = {}; p.n = Math.max(Number(p.n) || 0, 0);
-        Object.keys(p.kozijnen).forEach(function () { tel.nieuw++; });
+        Object.keys(p.kozijnen).forEach(function (x) { if (!p.kozijnen[x].weg) tel.nieuw++; });   // 1.2.1 (B6): alleen wat in de lijst staat
         L.projecten[p.id] = p;
       } else {
         samenvoegen(p, doc, van, meldingen, botsingen, tel);
@@ -1511,6 +1530,7 @@
       Object.keys(doc.opnames).forEach(function (id) {
         var b = doc.opnames[id], a = po[id];
         if (!a) { po[id] = b; tel.opnames = (tel.opnames || 0) + 1; return; }
+        if (b.door && a.toestel === b.toestel && a.door !== b.door && /^toestel /.test(a.door || '')) a.door = b.door;   // 1.2.1: de naam die het toestel later kreeg
         if (a.status === 'klaar') return;
         if (b.status === 'klaar') { po[id] = b; a = b; tel.opnames = (tel.opnames || 0) + 1; return; }
         Object.keys(b.opm || {}).forEach(function (m) { if (!a.opm[m]) a.opm[m] = b.opm[m]; else if (b.opm[m].weg) a.opm[m].weg = true; });
@@ -1547,12 +1567,21 @@
     Object.keys(doc.kozijnen).forEach(function (id) {
       var b = doc.kozijnen[id], a = p.kozijnen[id];
       if (!a) {
+        // 1.2.1 (B6): een ander kozijn met hetzelfde merk staat hier al (twee toestellen gaven hetzelfde merk): allebei houden, het nieuwe een vrij merk
+        var zelfde = b.weg ? null : actieveKozijnen(p).filter(function (x) { return String(x.merk).toLowerCase() === String(b.merk).toLowerCase(); })[0];
         p.kozijnen[id] = b; b.n = ++p.n;
         Object.keys(b.velden).forEach(function (s) { b.velden[s].n = ++p.n; });
         Object.keys(b.onderdelen).forEach(function (s) { b.onderdelen[s].n = ++p.n; });
+        if (zelfde) {
+          var oudM = b.merk, nwM = volgendMerk(p, true);
+          b.wasMerk = (Array.isArray(b.wasMerk) ? b.wasMerk : []).concat([oudM]).slice(-10); b.merk = nwM;
+          b.t = nuIso(); b.pc = wie(); nieuweVersie(b);
+          meldingen.push('Kozijn ' + oudM + ' uit het bestand is een ander kozijn dan ' + zelfde.merk + ' hier. Beide blijven; het kozijn uit het bestand heet nu ' + nwM + ' (was ' + oudM + ').');
+        }
         if (!b.weg) tel.nieuw++;
         return;
       }
+      if (b.weg && b.wegStand && !a.weg) return;   // 1.2.1 (B6): op het andere toestel alleen verborgen (het ging verder op een andere dag), niet verwijderd: hier blijft het
       if (b.weg && !a.weg) {
         var hadIets = M.ietsIngevuld(kozijnZicht(a));
         a.weg = true; a.wegT = b.wegT || nuIso();

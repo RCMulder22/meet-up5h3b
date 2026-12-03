@@ -4,7 +4,7 @@
    Een botsing wordt gemeld, nooit stil overschreven. De maatregels staan in maten.js. */
 'use strict';
 (function () {
-  var VERSIE = '1.2';
+  var VERSIE = '1.2.1';
   var V = window.Vorm, O = window.Opmeting, KP = window.Koppel, FA = window.Fase, OPN = window.Opname;
   var KP_KLEUR = '#7b3fa0';   // 0.8: koppellijnen
   var P0_KLEUR = '#1b7a4a';   // 1.1 (wens 46): de peil-0-lijn van een gevel
@@ -89,9 +89,19 @@
   function st(status) { return el('span', { class: 'st ' + status }, STATUSTEKST[status]); }
   function isKantoor() { return S.sessie && S.sessie.rol === 'KAN'; }
   function toast(tekst, soort) {
-    var t = el('div', { class: 'toast ' + (soort || ''), role: 'status' }, tekst);
-    document.getElementById('meldingen').appendChild(t);
+    var t = el('div', { class: 'toast ' + (soort || ''), role: 'status' }, tekst), m = document.getElementById('meldingen');
+    m.appendChild(t);
+    plaatsMeldingen(m);
     setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, soort === 'fout' ? 7000 : 3500);
+  }
+  /** 1.2.1 (B9): in het werkvlak staat een melding net boven de strook of het cijferblok (dwars: onderin de schets), niet over de knoppen bovenin. */
+  function plaatsMeldingen(m) {
+    m.style.top = ''; m.style.bottom = '';
+    if (!document.body.classList.contains('tw-blad')) return;
+    var dwars = window.innerWidth > window.innerHeight, ref = dwars ? document.querySelector('.tw-werkvlak') : document.querySelector('.tw-onder > .tw-pn, .tw-onder > .tw-strook');
+    if (!ref) return;
+    var r = ref.getBoundingClientRect(), y = dwars ? r.bottom - 26 : r.top - 30;
+    m.style.top = 'auto'; m.style.bottom = Math.max(8, Math.round(window.innerHeight - y)) + 'px';
   }
   // 0.6 (wens 16, 18): de fase van een project en de afwijkingen van een kozijn
   function faseBadge(f) { f = f || 'voorbereiding'; return el('span', { class: 'fase ' + f, title: 'Fase van het project' }, O.FASENAAM[f] || f); }
@@ -177,7 +187,7 @@
       klikErnaast(achter, function () { sluit(null); });
       document.body.appendChild(achter);
       document.addEventListener('keydown', toets);
-      var eerste = d.querySelector('input, textarea, select');
+      var eerste = d.querySelector('input:not([data-geen-focus]), textarea:not([data-geen-focus]), select');
       setTimeout(function () { if (eerste) eerste.focus(); else { var b = kn.querySelector('.hoofd, .goud'); if (b) b.focus(); } }, 30);
     });
   }
@@ -510,6 +520,7 @@
   /** Een keer per toestel: een naam, zodat de ander ziet van wie het bestand komt. */
   function vraagNaam() {
     if (S.naamGevraagd || (S.stand && S.stand.toestel && S.stand.toestel.naam)) return Promise.resolve();
+    if (S.dialoog) return new Promise(function (ok) { setTimeout(ok, 60); }).then(vraagNaam);   // 1.2.1 (B7): een ander venster gaat nog dicht: daarna vragen
     S.naamGevraagd = true;
     var inp = el('input', { type: 'text', maxlength: 40, placeholder: ROL === 'BOUW' ? 'bv. telefoon Jan' : 'bv. pc kantoor', 'aria-label': 'Naam van dit toestel' });
     return dialoog('Naam van dit toestel', [el('p', null, 'Geef dit toestel een naam. Die staat in het projectbestand, zodat de ander ziet van wie het komt. Eenmalig; wijzigen kan onder Instellingen.'),
@@ -517,6 +528,8 @@
       [{ tekst: 'Overslaan', waarde: null }, { tekst: 'Opslaan', klasse: 'hoofd', actie: function () { return Promise.resolve().then(function () { return Lokaal.toestelNaam(inp.value); }).then(laadStand).then(function () { return true; }); } }]);
   }
   function delen(pid) {
+    if (S.delenBezig) return;   // 1.2.1 (B7): niet twee keer tegelijk
+    S.delenBezig = true;
     vraagNaam().then(function () { return S.wachtrij.length ? synchroniseer(true) : null; }).then(function () {
       var wacht = wachtVak('Project delen', 'Het projectbestand wordt gemaakt ...');
       return Lokaal.exporteer(pid, ROL).then(function (r) {
@@ -541,7 +554,7 @@
           el('p', { class: 'zacht' }, ROL === 'BOUW' ? 'Stuur het naar kantoor (WhatsApp, mail of OneDrive). Kantoor kiest Project inlezen; de maten komen dan bij elkaar.' : 'Stuur het naar wie inmeet (WhatsApp, mail of OneDrive). Op de telefoon: Project inlezen en dit bestand kiezen.'),
           r.missen ? el('p', { class: 'let-op' }, r.missen + ' bestand(en) stonden niet op dit toestel en zitten er niet in.') : null], knoppen);
       });
-    }).then(function () { render(true); }, function (e) { dialoog('Delen lukt niet', el('p', null, e.message)); });
+    }).then(function () { S.delenBezig = false; render(true); }, function (e) { S.delenBezig = false; dialoog('Delen lukt niet', el('p', null, e.message)); });
   }
   function inlezen() {
     var oud = document.getElementById('inlees-invoer');
@@ -562,6 +575,8 @@
           });
           bewaarWachtrij();
           return laadStand().then(function () { S.projId = null; return laadProject(u.pid); }).then(function () {
+            // 1.2.1 (B19): kwam het voorbeeldproject via een projectbestand binnen, dan blijft het ook na herladen in de lijst
+            if ((S.stand.projecten || []).some(function (p) { return p.id === u.pid && p.voorbeeld; })) zetVoorbeeldTonen(true);
             ga('#/p/' + u.pid);
             var t = u.tel, regels = [];
             if (u.nieuw) regels.push('Project ' + u.werknummer + ' staat nu op dit toestel (' + t.nieuw + ' kozijnen).');
@@ -941,7 +956,9 @@
     }));
     if (!p.fase || p.fase === 'voorbereiding' || zonderLaag) return kaarten;
     // 0.6 wens 16: de tweede tekening. Inmeten = de stand (rood/oranje/groen); Voorbereiding = de tekening van kantoor; Opmeting = zoals op het werk vastgelegd
-    return el('div', null, laagSchakel(), laag ? laagLegenda(laag) : null, kaarten);
+    // 1.2.1 (B15): op de bouw (telefoon) staat de schakelaar dicht onder "Andere weergave"; standaard alleen de gevels met de kozijnen
+    var schakel = telefoonBouw() ? el('details', { class: 'laag-dicht', open: laag ? 'open' : null }, el('summary', { class: 'zacht klein' }, 'Andere weergave (voorbereiding, opmeting)'), laagSchakel()) : laagSchakel();
+    return el('div', null, schakel, laag ? laagLegenda(laag) : null, kaarten);
   }
   function laagSchakel() {
     var laag = S.laag || '';
@@ -1701,8 +1718,12 @@
     (soort === 'kaal' ? bevestig('Kaal beginnen', 'Een nieuwe opname op de kantoorinfo: de kozijnen zoals kantoor ze voorbereidde, zonder maten, foto\'s en opmerkingen. Wat de bouw nieuw maakte, staat er niet in. Alles van de vorige dagen blijft bewaard in de vaste opnames.', 'Kaal beginnen') : Promise.resolve(true))
       .then(function (ja) {
         if (!ja) return;
-        return eerstOpslaan().then(function () { return doe('/api/opname/start', { id: p.id, soort: soort, van: van }); }).then(function () { return laadProject(p.id); })
-          .then(function () { toast(soort === 'kaal' ? 'Nieuwe dag, kaal op de kantoorinfo.' : 'Nieuwe dag: je gaat verder waar die dag ophield.', 'ok'); render(); });
+        var vb = [];
+        return eerstOpslaan().then(function () { return doe('/api/opname/start', { id: p.id, soort: soort, van: van }); }).then(function (j) { vb = (j && j.uit && j.uit.verborgen) || []; return laadProject(p.id); })
+          .then(function () {
+            toast(soort === 'kaal' ? 'Nieuwe dag, kaal op de kantoorinfo.' : 'Nieuwe dag: je gaat verder waar die dag ophield.' + (vb.length ? ' ' + vb.join(', ') + (vb.length === 1 ? ' hoort' : ' horen') + ' niet bij die dag (nieuw op de bouw op een andere dag) en ' + (vb.length === 1 ? 'staat' : 'staan') + ' hier niet in de lijst; op kantoor blijft ' + (vb.length === 1 ? 'het' : 'alles') + ' bewaard.' : ''), 'ok');
+            render();
+          });
       }).catch(function (e) { toast(e.message, 'fout'); });
   }
   /** Een regel in een kozijnlijst (bouw en kantoor): merk, tekening, wat mist, fase, nieuw/vervalt, stand. terug = waar Terug in het invulblad heen gaat. */
@@ -1713,8 +1734,9 @@
     if (telefoonBouw()) {   // 1.2 (wens 56): op de telefoon kort: merk, gevel, hoeveel er nog open is, een balkje in de kleur van de stand (de fase als een stip)
       var nog = 0; k.ontbreekt.forEach(function (x) { var mm = /\((\d+) maten?\)/.exec(x); nog += mm ? +mm[1] : 1; });
       var fn = k.faseNu;
-      return el('button', { type: 'button', class: 'tw-kzrij ' + (k.vv ? 'vv' : k.status), 'data-kz': k.id, onclick: function () { S.terugNaar = terug || null; ga('#/p/' + p.id + '/k/' + k.id); } },
-        el('span', { class: 'merk' }, (k.status === 'groen' ? '✓ ' : '') + k.merk),
+      var nm = !k.vv && k.status !== 'rood' ? nametenVan(k) : '';   // 1.2.1 (B3): niet stil groen bij maten die niet kloppen
+      return el('button', { type: 'button', class: 'tw-kzrij ' + (k.vv ? 'vv' : k.status), 'data-kz': k.id, 'data-merk': String(k.merk).toLowerCase(), onclick: function () { S.terugNaar = terug || null; ga('#/p/' + p.id + '/k/' + k.id); } },
+        el('span', { class: 'merk' }, (k.status === 'groen' ? '✓ ' : '') + k.merk, nm ? el('span', { class: 'kz-label nameten ' + nm, 'data-nameten': nm }, 'nameten?') : null),
         el('span', { class: 'tw-kzwaar' }, fn && fn.id && fn.kleur ? el('i', { class: 'tw-fasestip', style: 'background:' + fn.kleur, title: 'Fase ' + fn.naam }) : null, t ? (t.los ? 'zonder plek' : t.naam) : '', k.bouw ? ' · nieuw' : ''),
         el('span', { class: 'tw-kznog' }, k.vv ? 'vervalt' : k.status === 'groen' ? 'ingevuld' : k.status === 'rood' ? 'nog niets' : 'nog ' + nog + (nog === 1 ? ' maat' : ' maten')));
     }
@@ -1734,7 +1756,7 @@
     var body;
     if (zz === '3d') {
       var vak = el('div', { class: 'd3-doek bouw-3d' });
-      body = el('div', null, d3Snede(m, true), vak, el('p', { class: 'zacht klein bouw-tip' }, 'Tik een kozijn: het invulblad gaat open. Tik een gevel om hem plat te zien. Slepen = draaien, twee vingers = zoomen.'));
+      body = el('div', null, d3Snede(m, true), vak, el('p', { class: 'zacht klein bouw-tip' }, 'Tik een kozijn: ' + vlakNaam() + ' gaat open. Tik een gevel om hem plat te zien. Slepen = draaien, twee vingers = zoomen.'));
       setTimeout(function () { if (S.d3) S.d3.weg(); S.d3 = DrieD(vak, z, res, { opKozijn: function (k) { S.terugNaar = { hash: '#/p/' + p.id + '/project', tekst: 'Terug naar 3D' }; ga('#/p/' + p.id + '/k/' + k.id); }, opGevel: function (t) { ga('#/p/' + p.id + '/t/' + t.id); } }); }, 0);
     } else {
       var lijst = zz === 'plattegronden' ? plat : gev, zk = {}; Object.keys(z).forEach(function (x) { zk[x] = z[x]; }); zk.tekeningen = lijst;
@@ -1756,10 +1778,21 @@
       el('button', { type: 'button', class: 'knop klein' + (!ff ? ' aan' : ''), 'data-fasefilter': '', onclick: function () { S.bouwFase = ''; render(true); } }, 'alle'),
       fasen.map(function (x) { return el('button', { type: 'button', class: 'knop klein fase-knop' + (ff === x.id ? ' aan' : ''), 'data-fasefilter': x.id, onclick: function () { S.bouwFase = x.id; render(true); } }, el('i', { style: 'background:' + x.kleur }), x.naam + ' (' + (ft[x.id] || 0) + ')'); }),
       ft[''] ? el('button', { type: 'button', class: 'knop klein' + (ff === '-' ? ' aan' : ''), 'data-fasefilter': '-', onclick: function () { S.bouwFase = '-'; render(true); } }, 'geen fase (' + ft[''] + ')') : null) : null;
+    // 1.2.1 (B20): een zoekveld op merk (filtert de lijst terwijl je typt, zonder het scherm opnieuw te tekenen); (B22) de stip uitgelegd
+    var lijstVak = lijst.length ? el('div', { class: 'kozijnlijst totaal' }, lijst.map(function (k) { return kozijnRij(z, k, { hash: '#/p/' + p.id + '/kozijnen', tekst: 'Terug naar de lijst', lijst: true }); })) : el('div', { class: 'zacht' }, 'Geen kozijnen bij dit filter.');
+    var geen = el('div', { class: 'zacht verborgen', 'data-zoek-leeg': '1' }, 'Geen merk gevonden.');
+    function zoekNu(q) {
+      q = String(q || '').trim().toLowerCase(); S.bouwZoek = q; var n = 0;
+      [].forEach.call(lijstVak.querySelectorAll('[data-merk]'), function (b) { var ja = !q || b.getAttribute('data-merk').indexOf(q) >= 0; b.classList.toggle('verborgen', !ja); if (ja) n++; });
+      geen.classList.toggle('verborgen', !q || n > 0);
+    }
+    var zoek = telefoonBouw() ? el('input', { type: 'search', class: 'tw-zoek', 'data-tw': 'zoek-merk', placeholder: 'Zoek op merk, bv. K12', 'aria-label': 'Zoek op merk', inputmode: 'search', autocomplete: 'off', value: S.bouwZoek || '' }) : null;
+    if (zoek) { zoek.addEventListener('input', function () { zoekNu(zoek.value); }); if (S.bouwZoek) setTimeout(function () { zoekNu(S.bouwZoek); }, 0); }
+    var stipUitleg = telefoonBouw() && fasen.length && z.kozijnen.some(function (k) { return k.faseNu && k.faseNu.kleur; }) ? el('p', { class: 'zacht klein tw-stipuitleg' }, 'Stip = fase: ', fasen.map(function (x) { return el('span', { class: 'tw-stipleg' }, el('i', { class: 'tw-fasestip', style: 'background:' + x.kleur }), x.naam); })) : null;
     return el('div', { class: 'bouw-kozijnen' },
       el('button', { class: 'knop goud groot breed-knop', type: 'button', 'data-knop': 'toevoegen', onclick: function () { ga('#/p/' + p.id + '/toevoegen'); } }, '+ Kozijn toevoegen'),
-      filters, faseFilter && telefoonBouw() ? el('details', { class: 'tw-meer' }, el('summary', null, 'Filter op fase'), faseFilter) : faseFilter,
-      lijst.length ? el('div', { class: 'kozijnlijst totaal' }, lijst.map(function (k) { return kozijnRij(z, k, { hash: '#/p/' + p.id + '/kozijnen', tekst: 'Terug naar de lijst', lijst: true }); })) : el('div', { class: 'zacht' }, 'Geen kozijnen bij dit filter.'));
+      zoek, filters, faseFilter && telefoonBouw() ? el('details', { class: 'tw-meer' }, el('summary', null, 'Filter op fase'), faseFilter) : faseFilter, stipUitleg,
+      lijstVak, geen);
   }
   /** Bouwtab 3 Dag afronden: algemene opmerkingen en foto's van vandaag, wat nog openstaat, Opslaan en afronden. */
   function bouwDag(z) {
@@ -1777,25 +1810,28 @@
       el('div', { class: 'knoppenrij' },
         el('button', { class: 'knop goud groot', type: 'button', 'data-knop': 'dagfoto-maken', onclick: function () { dagFotoKiezen(z, true); } }, 'Foto maken'),
         el('button', { class: 'knop groot', type: 'button', 'data-knop': 'dagfoto-kiezen', onclick: function () { dagFotoKiezen(z, false); } }, 'Uit de galerij')),
-      el('p', { class: 'zacht klein' }, 'Of sleep foto\'s hierheen.'), fotoRaster);
+      telefoonBouw() ? null : el('p', { class: 'zacht klein' }, 'Of sleep foto\'s hierheen.'), fotoRaster);   // 1.2.1 (B16): slepen heeft op een telefoon geen zin
     sleepVak(fotoBlok, function (files) { dagFotos(z, files); });
     if (telefoonBouw()) {   // 1.2 (wens 56): op de telefoon: opmerking en foto's van vandaag, wat nog open is (tik = de lijst), een knop Afronden en delen; Rapport en Export horen bij kantoor
       return el('div', { class: 'bouw-dag tw-dag' },
+        el('button', { class: 'knop groot breed-knop tw-open', type: 'button', 'data-knop': 'naar-open', 'data-open': String(open.length), onclick: function () { S.bouwFilter = 'open'; ga('#/p/' + p.id + '/kozijnen'); } },
+          open.length ? 'Nog ' + open.length + (open.length === 1 ? ' kozijn' : ' kozijnen') + ' open ›' : 'Alle kozijnen zijn compleet (of vervallen)'),
+        afrondBlok(),   // 1.2.1 (B16): de knop bovenaan, nooit onder de tabs
         el('div', { class: 'blok' }, el('h2', null, 'Opmerking van vandaag'), opmLijst, opm, el('div', { class: 'ruimte' }),
           el('button', { class: 'knop hoofd', type: 'button', 'data-knop': 'dagopm', onclick: function () {
             var tx = opm.value.trim();
             if (!tx) { toast('Typ eerst een opmerking.'); return; }
             doe('/api/opname/opm', { id: p.id, tekst: tx }, 'Opmerking bewaard.').then(function () { return laadProject(p.id); }).then(function () { render(true); }, function (e) { toast(e.message, 'fout'); });
           } }, 'Opmerking toevoegen')),
-        fotoBlok,
-        el('button', { class: 'knop groot breed-knop tw-open', type: 'button', 'data-knop': 'naar-open', 'data-open': String(open.length), onclick: function () { S.bouwFilter = 'open'; ga('#/p/' + p.id + '/kozijnen'); } },
-          open.length ? 'Nog ' + open.length + (open.length === 1 ? ' kozijn' : ' kozijnen') + ' open ›' : 'Alle kozijnen zijn compleet (of vervallen)'),
-        el('div', { class: 'blok dag-afronden' },
+        fotoBlok);
+    }
+    function afrondBlok() {
+      return el('div', { class: 'blok dag-afronden' },
           el('button', { class: 'knop goud groot breed-knop', type: 'button', 'data-knop': 'afronden', onclick: function () { dagAfronden(p); } }, 'Afronden en delen'),
           el('p', { class: 'klein' }, 'Legt de opname van vandaag vast; daarna stuur je het projectbestand naar kantoor.'),
           el('details', { class: 'tw-meer' }, el('summary', null, 'Meer uitleg'),
             el('p', { class: 'klein' }, 'Afronden legt de opname van deze dag vast. Daarna verandert hij niet meer, door niemand.' + (nieuw.length ? ' Later op de bouw toegevoegd: ' + nieuw.map(function (k) { return k.merk; }).join(', ') + '.' : '')),
-            el('p', { class: 'klein' }, 'Deze site heeft geen server en geen account: er gaat niets vanzelf naar kantoor. Na het afronden stuur je het projectbestand met Project delen (WhatsApp, mail of OneDrive); kantoor leest het in. Delen kan ook tussendoor met de knop bovenin.'))));
+            el('p', { class: 'klein' }, 'Deze site heeft geen server en geen account: er gaat niets vanzelf naar kantoor. Na het afronden stuur je het projectbestand met Project delen (WhatsApp, mail of OneDrive); kantoor leest het in. Delen kan ook tussendoor met de knop bovenin.')));
     }
     return el('div', { class: 'bouw-dag' },
       el('div', { class: 'blok' }, el('h2', null, 'Algemene opmerkingen', el('span', { class: 'zacht' }, 'van vandaag')), opmLijst, opm, el('div', { class: 'ruimte' }),
@@ -1848,9 +1884,13 @@
       var z = zicht(), kz = z.kozijnen, vv = kz.filter(function (k) { return k.vv; }), nieuw = kz.filter(function (k) { return k.bouw; });
       var open = kz.filter(function (k) { return !k.vv && k.status !== 'groen'; }), nk = kz.length - vv.length - open.length;
       var inh = [el('p', null, nk + ' van de ' + (kz.length - vv.length) + ' kozijnen ' + (nk === 1 ? 'is' : 'zijn') + ' compleet' + (nieuw.length ? ', ' + nieuw.length + ' nieuw op de bouw' : '') + (vv.length ? ', ' + vv.length + ' vervalt' : '') + '.')];
-      if (open.length) inh.push(el('div', { class: 'let afronden-mist' }, el('b', null, 'Nog niet compleet (' + open.length + ')'), open.slice(0, 15).map(function (k) {
-        return el('div', null, k.merk + ': ' + (k.status === 'rood' ? 'nog niets ingevuld' : 'mist ' + (k.ontbreekt.length > 3 ? k.ontbreekt.slice(0, 3).join(', ') + ' + ' + (k.ontbreekt.length - 3) : k.ontbreekt.join(', '))));
-      }), open.length > 15 ? el('div', null, '... en nog ' + (open.length - 15)) : null));
+      function regel(k) { return el('div', null, k.merk + ': ' + (k.status === 'rood' ? 'nog niets ingevuld' : 'mist ' + (k.ontbreekt.length > 3 ? k.ontbreekt.slice(0, 3).join(', ') + ' + ' + (k.ontbreekt.length - 3) : k.ontbreekt.join(', ')))); }
+      if (open.length > 6) {   // 1.2.1 (B7): bij veel open kozijnen kort, met de lijst uitklapbaar (Toch afronden blijft in beeld)
+        var niets = open.filter(function (k) { return k.status === 'rood'; }).length, deels = open.length - niets;
+        inh.push(el('div', { class: 'let afronden-mist', 'data-open': String(open.length) }, el('b', null, 'Nog niet compleet (' + open.length + ')'),
+          el('div', null, [niets ? niets + ' nog niet ingevuld' : '', deels ? deels + ' deels ingevuld' : ''].filter(function (x) { return x; }).join(' · ')),
+          el('details', { class: 'afronden-lijst' }, el('summary', null, 'Lijst bekijken'), el('div', { class: 'afronden-lijst-in' }, open.map(regel)))));
+      } else if (open.length) inh.push(el('div', { class: 'let afronden-mist', 'data-open': String(open.length) }, el('b', null, 'Nog niet compleet (' + open.length + ')'), open.map(regel)));
       inh.push(el('p', { class: 'zacht' }, 'Klaar voor vandaag maakt van deze dag een vaste opname met de datum van vandaag. Die verandert daarna niet meer. Morgen ga je verder op deze dag, of begin je kaal.'));
       return dialoog('Klaar voor vandaag', inh, [{ tekst: 'Annuleren', waarde: null }, { tekst: open.length ? 'Toch afronden' : 'Afronden', klasse: 'hoofd', actie: function () { return doe('/api/opname/klaar', { id: p.id }).then(function () { return 'ok'; }); } }]);
     }).then(function (w) {
@@ -1863,7 +1903,7 @@
             : [{ tekst: 'Rapport', waarde: 'rapport' }, { tekst: 'Export opmeting', waarde: 'export' }, { tekst: 'Project delen', klasse: 'hoofd', waarde: 'delen' }]).then(function (x) {
             if (x === 'rapport') ga('#/p/' + p.id + '/rapport');
             if (x === 'export') exportDialoog(zicht().project);
-            if (x === 'delen') delen(p.id);
+            if (x === 'delen') setTimeout(function () { delen(p.id); }, 30);   // 1.2.1 (B7): pas als dit venster echt dicht is (dan komt de naamvraag zeker in beeld)
           });
       });
     }).catch(function (e) { toast(e.message, 'fout'); });
@@ -1896,7 +1936,7 @@
         keus('vorm', [['rechthoek', 'Rechthoek'], ['boog', 'Boog bovenop'], ['rond', 'Rond']], 'Vorm'),
         k0.vorm === 'rond' ? null : keus('ts', [[0, 'geen'], [1, '1'], [2, '2'], [3, '3']], 'Tussenstijlen (TS)'),
         k0.vorm === 'rond' ? null : keus('to', [[0, 'geen'], [1, '1']], 'Tussendorpel (TO)'))),
-      el('p', { class: 'zacht klein' }, 'De vorm pas je straks nog aan in het invulblad (tab Vorm): Stretch, boog binnen de hoogte, extra TS of TO.'),
+      el('p', { class: 'zacht klein' }, 'De vorm pas je straks nog aan in ' + vlakNaam() + ' (tab Vorm): Stretch, boog binnen de hoogte, extra TS of TO.'),
       el('div', { class: 'knoppenrij' }, el('button', { class: 'knop', type: 'button', onclick: function () { ga('#/p/' + p.id + '/kozijnen'); } }, 'Annuleren'),
         el('button', { class: 'knop goud groot', type: 'button', 'data-knop': 'toevoeg-volgende', onclick: function () { kozijnToevoegen(z, k0); } }, 'Volgende: vulling en maten')))];
   }
@@ -1951,10 +1991,11 @@
         : el('div', { class: 'info' }, pk.soort === 'plattegrond' ? 'Geen plattegrond in dit project.' : 'Geen gevel in dit project.');
       else {
         var t = z.tekeningen.filter(function (x) { return x.id === pk.tid; })[0], vak = el('div', { class: 'plek-doek' });
-        body = el('div', null, el('p', { class: 'zacht klein' }, 'Tik waar het kozijn zit, of sleep het gouden kozijn op zijn plek. Dan Opslaan.'), vak,
-          el('div', { class: 'knoppenrij' }, el('button', { type: 'button', class: 'knop', onclick: function () { pk.tid = null; render(true); } }, 'Andere ' + (pk.soort === 'plattegrond' ? 'plattegrond' : 'gevel')),
+        // 1.2.1 (B16): Opslaan boven de tekening, zodat hij op de telefoon niet onder de rand valt
+        body = el('div', null, el('p', { class: 'zacht klein' }, 'Tik waar het kozijn zit, of sleep het gouden kozijn op zijn plek. Dan Opslaan.'),
+          el('div', { class: 'knoppenrij plek-knoppen' }, el('button', { type: 'button', class: 'knop', onclick: function () { pk.tid = null; render(true); } }, 'Andere ' + (pk.soort === 'plattegrond' ? 'plattegrond' : 'gevel')),
             pk.soort === 'plattegrond' ? el('button', { type: 'button', class: 'knop', 'data-knop': 'plek-draai', onclick: function () { pk.staand = !pk.staand; render(true); } }, pk.staand ? 'Liggend' : 'Staand') : null,
-            el('button', { type: 'button', class: 'knop goud groot', 'data-knop': 'plek-opslaan', onclick: function () { plekOpslaan(p, k, t, S.plekDoek ? S.plekDoek.geo() : null); } }, 'Opslaan')));
+            el('button', { type: 'button', class: 'knop goud groot', 'data-knop': 'plek-opslaan', onclick: function () { plekOpslaan(p, k, t, S.plekDoek ? S.plekDoek.geo() : null); } }, 'Opslaan')), vak);
         setTimeout(function () { if (S.plekDoek) S.plekDoek.weg(); S.plekDoek = PlekDoek(vak, z, t, k, tk, pk); }, 0);
       }
     } else if (pk.soort === '3d') {
@@ -2091,6 +2132,19 @@
   /** 1.0 (wens 48): kantoortab 3 Opname. Voor het vrijgeven: alleen bekijken (de gevels en het 3D met de kozijnen en merken) en de knop Vrijgeven voor de bouw.
       Na het vrijgeven: "Vrijgegeven op ..." met Opnieuw vrijgeven, en per opname een kaart met de datum, wie, de aantallen, de opmerkingen en foto's.
       Een klik op de kaart opent die opname (alleen bekijken). Geen schakelaar, geen lijst "wat mist er nog" (die hoort bij de bouw en bij een opname). */
+  /** 1.2.1 (B18): de tellers op de kaart van een opname zijn dezelfde als in de geopende opname (wat er die dag gebeurde), niet de stand van het hele project. */
+  function opnTalKort(z, p, o) {
+    var vak = el('div', { class: 'opn-tal-kort', 'data-opn-tal': o.id }, el('span', { class: 'zacht klein' }, 'tellen ...'));
+    opnameLaden(p.id, o.id).then(function (r) {
+      return (r.verderOp ? opnameLaden(p.id, r.verderOp).catch(function () { return null; }) : Promise.resolve(null)).then(function (v) { return opnameZicht(z, r, v); });
+    }).then(function (kz) {
+      var tel = {}; kz.forEach(function (k) { tel[k.cat] = (tel[k.cat] || 0) + 1; });
+      vak.textContent = '';
+      ['ingemeten', 'deels', 'niets', 'afwijkend', 'nieuw', 'vervalt'].forEach(function (c) { if (tel[c]) vak.appendChild(el('span', { 'data-tal': c }, el('b', null, String(tel[c])), ' ' + OPN.CATNAAM[c].toLowerCase())); });
+      if (!vak.firstChild) vak.appendChild(el('span', { class: 'zacht klein' }, 'geen kozijnen'));
+    }, function () { vak.textContent = ''; vak.appendChild(el('span', { class: 'zacht klein' }, 'kon de opname niet tellen')); });
+    return vak;
+  }
   function tabOpname(z) {
     var p = z.project, fz = p.fase || 'voorbereiding', opns = z.opnames || [];
     if (fz === 'voorbereiding') {
@@ -2110,7 +2164,7 @@
       return el('button', { type: 'button', class: 'kaart opn-kaart', 'data-opname': o.id, onclick: function () { ga('#/p/' + p.id + '/opname/' + o.id); } },
         el('div', { class: 'rij tussen' }, el('b', { class: 'groot' }, opnameTitel(z, o)), el('span', { class: 'opn-st ' + (o.status === 'klaar' ? 'vast' : 'bezig') }, o.status === 'klaar' ? 'vast' : 'loopt nog')),
         el('div', { class: 'zacht klein' }, (o.door || 'onbekend') + ' · ' + (o.soort === 'verder' ? 'verder op ' + (vo ? opnameTitel(z, vo).toLowerCase() : 'een eerdere dag') : OPN.SOORTNAAM[o.soort] || '')),
-        tl ? el('div', { class: 'opn-tal-kort' }, [['compleet', 'ingemeten'], ['deels', 'deels'], ['nieuw', 'nieuw'], ['afw', 'afwijkend'], ['vervalt', 'vervalt']].map(function (x) { return el('span', { 'data-tal': x[0] }, el('b', null, String(tl[x[0]] || 0)), ' ' + x[1]); })) : el('div', { class: 'zacht klein' }, 'nog niet afgerond'),
+        tl ? opnTalKort(z, p, o) : el('div', { class: 'zacht klein' }, 'nog niet afgerond'),
         (o.opm || []).length ? el('div', { class: 'klein opn-kaart-opm' }, (o.opm || []).slice(0, 3).map(function (mm) { return el('div', null, '“' + mm.tekst + '”'); })) : null,
         (o.fotos || []).length ? fotos : null);
     })));
@@ -2249,9 +2303,13 @@
       var open = kz.filter(function (k) { return !k.vv && k.status !== 'groen'; });
       var nk = kz.length - vv.length - open.length;
       var inh = [el('p', null, nk + ' van de ' + (kz.length - vv.length) + ' kozijnen ' + (nk === 1 ? 'is' : 'zijn') + ' compleet' + (nieuw.length ? ', ' + nieuw.length + ' nieuw op de bouw' : '') + (vv.length ? ', ' + vv.length + ' vervalt' : '') + '.')];
-      if (open.length) inh.push(el('div', { class: 'let afronden-mist' }, el('b', null, 'Nog niet compleet (' + open.length + ')'), open.slice(0, 15).map(function (k) {
-        return el('div', null, k.merk + ': ' + (k.status === 'rood' ? 'nog niets ingevuld' : 'mist ' + (k.ontbreekt.length > 3 ? k.ontbreekt.slice(0, 3).join(', ') + ' + ' + (k.ontbreekt.length - 3) : k.ontbreekt.join(', '))));
-      }), open.length > 15 ? el('div', null, '... en nog ' + (open.length - 15)) : null));
+      function regel(k) { return el('div', null, k.merk + ': ' + (k.status === 'rood' ? 'nog niets ingevuld' : 'mist ' + (k.ontbreekt.length > 3 ? k.ontbreekt.slice(0, 3).join(', ') + ' + ' + (k.ontbreekt.length - 3) : k.ontbreekt.join(', ')))); }
+      if (open.length > 6) {   // 1.2.1 (B7): bij veel open kozijnen kort, met de lijst uitklapbaar (Toch afronden blijft in beeld)
+        var niets = open.filter(function (k) { return k.status === 'rood'; }).length, deels = open.length - niets;
+        inh.push(el('div', { class: 'let afronden-mist', 'data-open': String(open.length) }, el('b', null, 'Nog niet compleet (' + open.length + ')'),
+          el('div', null, [niets ? niets + ' nog niet ingevuld' : '', deels ? deels + ' deels ingevuld' : ''].filter(function (x) { return x; }).join(' · ')),
+          el('details', { class: 'afronden-lijst' }, el('summary', null, 'Lijst bekijken'), el('div', { class: 'afronden-lijst-in' }, open.map(regel)))));
+      } else if (open.length) inh.push(el('div', { class: 'let afronden-mist', 'data-open': String(open.length) }, el('b', null, 'Nog niet compleet (' + open.length + ')'), open.map(regel)));
       inh.push(el('p', { class: 'zacht' }, 'Na afronden staat het project op Ingemeten. Aanvullen kan daarna nog; deel het project dan opnieuw.'));
       return dialoog('Inmeten afronden', inh, [{ tekst: 'Annuleren', waarde: null }, { tekst: open.length ? 'Toch afronden' : 'Afronden', klasse: 'hoofd', actie: function () { return doe('/api/afronden', { id: p.id }).then(function () { return 'ok'; }); } }]);
     }).then(function (w) {
@@ -2262,7 +2320,7 @@
           [{ tekst: 'Rapport', waarde: 'rapport' }, { tekst: 'Export opmeting', waarde: 'export' }, { tekst: 'Project delen', klasse: 'hoofd', waarde: 'delen' }]).then(function (x) {
             if (x === 'rapport') ga('#/p/' + p.id + '/rapport');
             if (x === 'export') exportDialoog(zicht().project);
-            if (x === 'delen') delen(p.id);
+            if (x === 'delen') setTimeout(function () { delen(p.id); }, 30);   // 1.2.1 (B7): pas als dit venster echt dicht is (dan komt de naamvraag zeker in beeld)
           });
       });
     }).catch(function (e) { toast(e.message, 'fout'); });
@@ -2476,8 +2534,11 @@
       W = Math.max(50, r.width); H = Math.max(50, r.height);
       cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
     }
-    function passend() { var m = 16; s = Math.min((W - 2 * m) / t.w, (H - 2 * m) / (t.h * KY)); ox = (W - t.w * s) / 2; oy = (H - t.h * KY * s) / 2; bewaar(); }
-    function bewaar() { S.doekStand[t.id] = { s: s, ox: ox, oy: oy, W: W, H: H, ky: KY }; }
+    function passend() {
+      var m = 16, r = !o.kantoor && W < 700 ? 56 : 0;   // 1.2.1 (B20): op de telefoon rechts ruimte voor de zoomknoppen, die liggen dan niet over een kozijn
+      s = Math.min((W - 2 * m - r) / t.w, (H - 2 * m) / (t.h * KY)); ox = (W - r - t.w * s) / 2; oy = (H - t.h * KY * s) / 2; bewaar();
+    }
+    function bewaar() { S.doekStand[t.id] = { s: s, ox: ox, oy: oy, W: W, H: H, ky: KY, auto: !!vanzelf }; }
     function naarTek(x, y) { return [sx((x - ox) / s), (y - oy) / (s * KY)]; }
     function scherm(p) { return [ox + sx(p[0]) * s, oy + p[1] * s * KY]; }
     function ctrl(e) { return !!(e && (e.ctrlKey || e.metaKey)) || !!S.ctrlVast; }
@@ -2710,13 +2771,31 @@
         }
       }
       ctx.font = '600 13px "Segoe UI", system-ui, sans-serif';
+      // 1.2.1 (B20): bij een drukke gevel wordt een merk kleiner dan het kozijn en schuift het op als het een ander merk zou overlappen
+      var gezet = [], LETTER = '"Segoe UI", system-ui, sans-serif';
       o.kozijnen.forEach(function (k) {
         var r = kader(huidig(k).poly), q = scherm([(r[0] + r[2]) / 2, (r[1] + r[3]) / 2]), ms = merkStijl(k), tx = ms.tx;   // 1.0: de merktekst in de kleur van de fase
-        var w = ctx.measureText(tx).width + 10;
-        ctx.fillStyle = ms.vul; ctx.fillRect(q[0] - w / 2, q[1] - 10, w, 20);
-        ctx.strokeStyle = ms.rand; ctx.lineWidth = ms.fase ? 2 : 1; ctx.strokeRect(q[0] - w / 2 + .5, q[1] - 9.5, w - 1, 19);
-        ctx.fillStyle = ms.tekst; ctx.fillText(tx, q[0], q[1] + 1);
+        var a = scherm([r[0], r[1]]), b = scherm([r[2], r[3]]), kw = Math.abs(b[0] - a[0]), kh = Math.abs(b[1] - a[1]);
+        var fs = 13; ctx.font = '600 13px ' + LETTER;
+        var w = ctx.measureText(tx).width + 10, h = 20;
+        if (w > kw * 0.95 || h > kh * 0.7) {
+          fs = Math.max(9, Math.min(13, Math.floor(13 * Math.min(kw * 0.95 / w, kh * 0.7 / h))));
+          ctx.font = '600 ' + fs + 'px ' + LETTER; w = ctx.measureText(tx).width + 6; h = fs + 5;
+        }
+        var y = null, st = h + 2;
+        [0, st, -st, 2 * st, -2 * st].some(function (d) {
+          if (d && Math.abs(d) > Math.max(0, kh / 2 - h / 2)) return false;   // alleen opschuiven binnen het eigen kozijn
+          var x0 = q[0] - w / 2, y0 = q[1] + d - h / 2;
+          if (gezet.some(function (g) { return x0 < g[0] + g[2] && x0 + w > g[0] && y0 < g[1] + g[3] && y0 + h > g[1]; })) return false;
+          y = q[1] + d; return true;
+        });
+        if (y === null) { if (o.kantoor) y = q[1]; else return; }   // geen plek zonder overlap: dit merk pas bij inzoomen (de lijst eronder noemt ze allemaal)
+        gezet.push([q[0] - w / 2, y - h / 2, w, h]);
+        ctx.fillStyle = ms.vul; ctx.fillRect(q[0] - w / 2, y - h / 2, w, h);
+        ctx.strokeStyle = ms.rand; ctx.lineWidth = ms.fase ? 2 : 1; ctx.strokeRect(q[0] - w / 2 + .5, y - h / 2 + .5, w - 1, h - 1);
+        ctx.fillStyle = ms.tekst; ctx.fillText(tx, q[0], y + 1);
       });
+      ctx.font = '600 13px ' + LETTER;
     }
     /** Een cirkel op het scherm (rond in de echte verhouding): de stralen in tekeningeenheden. */
     function rondR(c, p) { var d = Math.hypot((p[0] - c[0]) * s, (p[1] - c[1]) * s * KY); return [d / s, d / (s * KY)]; }
@@ -3113,14 +3192,21 @@
     window.addEventListener('resize', grootte);
     maat();
     var oud = S.doekStand[t.id];
-    if (oud && Math.abs(oud.W - W) < 2 && Math.abs(oud.H - H) < 2 && oud.ky === KY) { s = oud.s; ox = oud.ox; oy = oud.oy; } else passend();
+    var vanzelf = false;
+    if (oud && !oud.auto && Math.abs(oud.W - W) < 2 && Math.abs(oud.H - H) < 2 && oud.ky === KY) { s = oud.s; ox = oud.ox; oy = oud.oy; } else { vanzelf = true; passend(); }
+    // 1.2.1: was het vak bij het openen nog niet op zijn maat (de opmaak eronder kwam later), dan opnieuw passend zolang er niet gezoomd of geschoven is
+    cv.addEventListener('pointerdown', function () { vanzelf = false; }); houder.addEventListener('wheel', function () { vanzelf = false; }, { passive: true });
+    window.addEventListener('resize', function () { setTimeout(nogEens, 50); });
+    var pasW = W, pasH = H;
+    function nogEens() { if (!vanzelf || weg) return; maat(); if (Math.abs(W - pasW) > 1 || Math.abs(H - pasH) > 1) { pasW = W; pasH = H; passend(); teken(); } }
+    setTimeout(nogEens, 150); setTimeout(nogEens, 700); setTimeout(function () { vanzelf = false; }, 2000);
     if (t.vector) haalVector(t.vector).then(function (v) { vec = v; teken(); }, function (e) { toast('De tekening kon niet worden geladen: ' + e.message, 'fout'); });
     else if (t.beeld) haalUrl(t.beeld).then(function (u) { var img = new Image(); img.onload = function () { bg = img; teken(); }; img.src = u; }, function (e) { toast('De tekening kon niet worden geladen: ' + e.message, 'fout'); });
     teken(); zetHint();
     return {
       teken: teken,
       passend: function () { passend(); teken(); },
-      zoom: function (f) { zoom(f, W / 2, H / 2); },
+      zoom: function (f) { vanzelf = false; zoom(f, W / 2, H / 2); },
       modus: function (m) { o.modus = m; punten = []; muis = null; houder.classList.toggle('tekenen', m !== 'kiezen'); zetHint(); teken(); },
       // voor de toetsen: tekeningpunt naar schermpunt
       scherm: scherm,
@@ -3244,7 +3330,7 @@
       bouwTekenen: bouwTekent, magBewerken: function (k) { return isKantoor() || !!k.bouw; },
       opKozijn: function (k, erbij) {
         if (!isKantoor()) {
-          if (S.modus === 'bewerken') { S.gekozen = k ? k.id : null; S.lijnKeuze = null; if (k && !k.bouw) toast('Bewerken kan alleen bij een kozijn dat je hier nieuw gemaakt hebt. De vorm van ' + k.merk + ' pas je aan in het invulblad (tab Vorm).'); render(true); return; }
+          if (S.modus === 'bewerken') { S.gekozen = k ? k.id : null; S.lijnKeuze = null; if (k && !k.bouw) toast('Bewerken kan alleen bij een kozijn dat je hier nieuw gemaakt hebt. De vorm van ' + k.merk + ' pas je aan in ' + vlakNaam() + ' (tab Vorm).'); render(true); return; }
           if (k) { S.terugNaar = { hash: '#/p/' + p.id + '/t/' + t.id, tekst: 'Terug naar tekening' }; ga('#/p/' + p.id + '/k/' + k.id); }
           return;
         }
@@ -3279,7 +3365,7 @@
       opRooster: function (k, I, vi) { var c = V.rompPlek(I.R, I.vakken[vi].c[0], I.vakken[vi].c[1]); roosterErbij(k, c[0], c[1], 'buiten', vi, true); },
       opMuur: function (k) { muurOmdraaien(k); },
       opSchaal: function (a, b) { schaalDialoog(t, a, b); },
-      koppel: koppelOpties(t, z, null),   // 0.8
+      koppel: !telefoonBouw() ? koppelOpties(t, z, null) : null,   // 0.8; 1.2.1 (B15): op de telefoon op de bouw geen koppellijnen of peil 0 in de tekening
       opWeg: function () {
         if (lijnKeuze) lijnWeg(gekozen, lijnKeuze.oid);
         else if (S.modus === 'kiezen' && S.keuze.length > 1) kozijnenWeg(kz.filter(function (k) { return S.keuze.indexOf(k.id) >= 0; }));
@@ -3291,7 +3377,7 @@
       el('button', { type: 'button', 'aria-label': 'Uitzoomen', onclick: function () { doek.zoom(1 / 1.4); } }, '−'),
       el('button', { type: 'button', 'aria-label': 'Passend', title: 'Hele tekening', onclick: function () { doek.passend(); } }, '⤢'));
     vak.appendChild(knoppen);
-    vak.appendChild(el('div', { class: 'og-vak' }, ondergrondSchuif(t.id, function () { if (doek) doek.teken(); })));   // 1.0 wens 40
+    if (!telefoonBouw()) vak.appendChild(el('div', { class: 'og-vak' }, ondergrondSchuif(t.id, function () { if (doek) doek.teken(); })));   // 1.0 wens 40; 1.2.1 (B15): niet op de telefoon op de bouw
     function modusKnop(m, tekst, titel) {
       return el('button', { class: 'knop' + (S.modus === m ? ' aan' : ''), type: 'button', title: titel || null, 'data-modus': m, onclick: function () { S.modus = m; if (m !== 'bewerken') S.gekozen = m === 'kiezen' ? S.gekozen : null; if (m !== 'kiezen') S.keuze = []; S.lijnKeuze = null; if (m === 'kiezen') S.vormVoor = null; render(true); } }, tekst);
     }
@@ -3338,7 +3424,7 @@
     } else {
       paneel.appendChild(el('h2', null, t.naam));
       // 1.0 (wens 30): op de bouw is de tekening om te kijken en kozijnen aan te tikken
-      paneel.appendChild(el('div', { class: 'zacht klein' }, 'Tik op een kozijn: het invulblad gaat open. Daarna het volgende kozijn, of terug naar deze tekening.'));
+      paneel.appendChild(el('div', { class: 'zacht klein' }, 'Tik op een kozijn: ' + vlakNaam() + ' gaat open. Daarna het volgende kozijn, of terug naar deze tekening.'));
       if ((p.fase || 'voorbereiding') !== 'voorbereiding') paneel.appendChild(el('div', { class: 'knoppenrij' },
         el('button', { class: 'knop', type: 'button', 'data-knop': 'toevoegen', onclick: function () { ga('#/p/' + p.id + '/toevoegen'); } }, 'Kozijn toevoegen'),
         el('button', { class: 'knop', type: 'button', onclick: function () { ga('#/p/' + p.id + '/project'); } }, 'Terug naar het overzicht')));
@@ -3358,7 +3444,7 @@
       }
     }
     paneel.appendChild(legenda);
-    paneel.appendChild(koppelVak(t, z));   // 0.8
+    if (!telefoonBouw()) paneel.appendChild(koppelVak(t, z));   // 0.8; 1.2.1 (B15): de koppelkaart niet op de telefoon op de bouw
     paneel.appendChild(el('div', { class: 'ruimte' }));
     paneel.appendChild(el('div', { class: 'kozijnlijst' }, kz.map(function (k) {
       return el('button', { type: 'button', class: k.id === S.gekozen || S.keuze.indexOf(k.id) >= 0 || (!isKantoor() && k.id === S.laatst) ? 'gekozen' : '', onclick: function (ev) { if (isKantoor()) { if (ev.ctrlKey || ev.metaKey || S.meerKiezen) opties.opKozijn(k, true); else { S.keuze = [k.id]; S.gekozen = k.id; S.lijnKeuze = null; render(true); } } else { S.terugNaar = { hash: '#/p/' + p.id + '/t/' + t.id, tekst: 'Terug naar tekening' }; ga('#/p/' + p.id + '/k/' + k.id); } } },
@@ -3639,7 +3725,7 @@
       var s0 = sc(f(0, 0)), sx = sc(f(1, 0)), sy = sc(f(0, 1));
       var a1 = sx[0] - s0[0], b1 = sx[1] - s0[1], c1 = sy[0] - s0[0], d1 = sy[1] - s0[1], det = a1 * d1 - b1 * c1;
       ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); pad(hoek);
-      ctx.globalAlpha = alfa; ctx.fillStyle = '#fff'; ctx.fill();
+      ctx.globalAlpha = alfa; ctx.fillStyle = BOUW3D && document.documentElement.getAttribute('data-thema') === 'donker' ? '#8a929b' : '#fff'; ctx.fill();   // 1.2.1 (B22): op de bouw in donker geen felle witte wanden
       if (b && S.d3tek && !BOUW3D && Math.abs(det) > 1e-9) {   // 1.1 (punt 56): op de bouw geen tekeningvellen
         ctx.clip();
         ctx.setTransform(dpr * a1, dpr * b1, dpr * c1, dpr * d1, dpr * s0[0], dpr * s0[1]);
@@ -4918,7 +5004,7 @@
     function getalVeld(v) {
       var w = waarde(k, v.sleutel), info = k.velden[v.sleutel];
       var hout = v.soort === 'hout';
-      var inp = el('input', { type: 'text', inputmode: hout ? 'text' : 'numeric', pattern: hout ? null : '[0-9]*', placeholder: hout ? '67x114' : null, enterkeyhint: 'next', autocomplete: 'off', value: w, 'aria-label': v.label, 'data-veld': v.sleutel });
+      var inp = el('input', { type: 'text', inputmode: hout ? 'text' : 'numeric', pattern: hout ? null : '[0-9]*', placeholder: hout ? 'bv. 67x114' : null, enterkeyhint: 'next', autocomplete: 'off', value: w, 'aria-label': v.label, 'data-veld': v.sleutel });
       var wie = el('div', { class: 'wie' }, veldWie(info));
       var vak = el('div', { class: 'maat' + (nodig[v.sleutel] ? ' nodig' : '') + (w ? '' : ' leeg') + (info && info.lokaal ? ' lokaal' : '') },
         el('label', null, v.label), el('div', { class: 'invoer' }, inp, el('span', { class: 'eenheid' }, 'mm')), wie);
@@ -4973,7 +5059,7 @@
      return el('div', { class: 'blok' }, el('h2', null, titel, el('span', { class: 'zacht' }, 'staan meteen in de tekening')),
       el('div', { class: 'ondlijst' }, kv.onderdelen.filter(function (o) { return soorten.indexOf(o.soort) >= 0; }).map(function (o) {
         return el('div', { class: 'ond' + (o.lokaal ? ' lokaal' : '') }, el('span', { class: 'soort' }, o.soort),
-          el('span', { class: 'tekst' }, ((o.soort === 'Ronding/boog' ? (o.boogsoort === 'in' ? 'boog binnen de hoogte' : 'boog bovenop') + (o.positie ? ', aanzet ' + getal(o.positie) + ' mm vanaf ' + o.vanaf : '') : o.soort === 'Vulling' ? o.vulling + (o.draait ? ', naar ' + o.draait + ' draaiend' : '') + ' (uit de tekening)'
+          el('span', { class: 'tekst' }, ((o.soort === 'Ronding/boog' ? (o.boogsoort === 'in' ? 'boog binnen de hoogte' : 'boog bovenop') + (o.positie ? ', aanzet ' + getal(o.positie) + ' mm vanaf ' + o.vanaf : '') : o.soort === 'Vulling' ? o.vulling + (o.draait ? ', naar ' + o.draait + ' draaiend' : '') + (o.lokaal || o.rol === 'BOUW' ? ' (op de bouw gekozen)' : ' (uit de tekening)')
             : o.soort === 'Roeden' ? roedeNaam(kv, o) + (o.roedesoort ? ' · ' + o.roedesoort : '') + (o.breedte ? ' · breedte ' + getal(o.breedte) + ' mm' : '')
               : o.soort === 'Ventilatierooster' ? roosterNaam(kv, o) : o.positie ? getal(o.positie) + ' mm' + (o.vanaf ? ' vanaf ' + o.vanaf : '') : '') + (o.soort === 'Roeden' ? '' : ondExtraTekst(o)) + (o.opm ? ' · ' + o.opm : '')).replace(/^ · /, '')),
           el('button', { class: 'knop klein', type: 'button', onclick: function () { onderdeelDialoog(k, o.soort, o, zijde); } }, 'Wijzig'),
@@ -5003,7 +5089,7 @@
     var houtVelden = velden().filter(function (v) { return v.groep === 'Kozijnhout'; }).map(getalVeld);
     var tel = { TS: 0, TO: 0 };
     k.onderdelen.filter(function (o) { return o.soort === 'TS' || o.soort === 'TO'; }).forEach(function (o) {
-      var naam = o.soort + (++tel[o.soort]), inp = el('input', { type: 'text', placeholder: '67x114', value: o.hout || '', 'aria-label': 'Kozijnhout ' + naam });
+      var naam = o.soort + (++tel[o.soort]), inp = el('input', { type: 'text', placeholder: 'bv. 67x114', value: o.hout || '', 'aria-label': 'Kozijnhout ' + naam });
       var vak = el('div', { class: 'maat' + (o.hout ? '' : ' leeg') }, el('label', null, (o.soort === 'TS' ? 'Tussenstijl ' : 'Tussendorpel ') + '(' + naam + ')' + (o.positie ? ' · ' + getal(o.positie) + ' mm' : '')), el('div', { class: 'invoer' }, inp, el('span', { class: 'eenheid' }, 'mm')));
       inp.addEventListener('change', function () {
         var x = inp.value.trim();
@@ -5028,7 +5114,7 @@
         el('div', { class: 'onder' }, el('b', null, f.soort || ''), f.notitie ? ' · ' + f.notitie : '')));
     });
     var fotos = el('div', { class: 'blok' }, el('h2', null, 'Foto\'s', el('span', { class: 'zacht' }, String(k.fotos.length))),
-      el('div', { class: 'knoppenrij' },
+      el('div', { class: 'knoppenrij foto-knoppen' },   // 1.2.1 (B18): in het werkvlak staan Foto en Galerij al in de strook
         el('button', { class: 'knop goud groot', type: 'button', onclick: function () { fotoKiezen(k, true); } }, 'Foto maken'),
         el('button', { class: 'knop', type: 'button', onclick: function () { fotoKiezen(k, false); } }, 'Uit de galerij')),
       fotoRaster);
@@ -5205,7 +5291,17 @@
   var TWINST = 'inmeten-telefoon';
   function twInst() { if (!S.twInst) { try { S.twInst = JSON.parse(localStorage.getItem(TWINST) || '{}') || {}; } catch (e) { S.twInst = {}; } } return S.twInst; }
   function zetTwInst(x, w) { twInst()[x] = w; try { localStorage.setItem(TWINST, JSON.stringify(S.twInst)); } catch (e) { } }
-  function telefoonBouw() { return ROL === 'BOUW' && smal() && twInst().blad !== 'pc'; }
+  /** 1.2.1 (B5): een telefoon, ook dwars: smal (tot 760 px), of een aanraakscherm waarvan de kleinste zijde hooguit 500 px is (dwars 852 x 393, 915 x 412, 740 x 360).
+      Een pc met een muis houdt de pc-opmaak, ook in een smal of laag venster boven 760 px. */
+  function telefoonScherm() {
+    if (smal()) return true;
+    var w = document.documentElement.clientWidth || window.innerWidth, h = window.innerHeight || document.documentElement.clientHeight, grof = false;
+    try { grof = matchMedia('(pointer: coarse)').matches || (matchMedia('(hover: none)').matches && navigator.maxTouchPoints > 0); } catch (e) { }
+    return grof && Math.min(w, h) <= 500 && Math.max(w, h) <= 1100;
+  }
+  /** 1.2.1 (B18): op de telefoon heet het invulblad het werkvlak */
+  function vlakNaam() { return telefoonBouw() ? 'het werkvlak' : 'het invulblad'; }
+  function telefoonBouw() { return ROL === 'BOUW' && telefoonScherm() && twInst().blad !== 'pc'; }
   // pictogrammen (24 x 24, lijnen in de tekstkleur)
   var TWPAD = {
     tekening: 'M3 21V9l9-6 9 6v12H3zM8 21v-6h8v6M8 11h2M14 11h2', vorig: 'M15 5l-7 7 7 7', volgend: 'M9 5l7 7-7 7', terug: 'M9 7L4 12l5 5M4 12h11a5 5 0 0 1 0 10h-3',
@@ -5302,10 +5398,83 @@
   }
   function twAfw(d) { if (d === null || d === undefined) return ''; var a = Math.abs(d); return a <= 10 ? 'd-ok' : a <= 30 ? 'd-let' : 'd-fout'; }
   function twD(d) { return d === 0 ? '0' : (d > 0 ? '+' : '−') + getal(Math.abs(d)); }
+  /** 1.2.1 (B3, B21): de maten onderling. Breedte boven/midden/onder en hoogte links/midden/rechts (per set): verschil > 10 mm oranje, > 30 mm rood
+      (dezelfde grenzen als het verschil met de voorbereiding). De diagonalen: D1 en D2 onderling, en tegen breedte en hoogte (een diagonaal moet passen
+      bij het kozijn; bij een boog alleen: hij kan niet korter zijn dan de breedte of de hoogte). nuKey/nuW: een maat die nog getypt wordt.
+      Geeft { per: { sleutel: 'let' | 'fout' }, regels: [{ ernst, keys, tekst }] }. Alleen tonen: niets wordt afgekeurd. */
+  function ernstVan(d) { var a = Math.abs(d); return a > 30 ? 'fout' : a > 10 ? 'let' : ''; }
+  function twControle(kv, nuKey, nuW) {
+    var per = {}, regels = [], boog = kv.vorm === 'rond' || kv.onderdelen.some(function (o) { return o.soort === 'Ronding/boog'; });
+    function w(s) { return s === nuKey && nuW !== undefined ? nuW : heel(waarde(kv, s)); }
+    function zet(s, e) { if (e && per[s] !== 'fout') per[s] = e; }
+    function rang(e) { return e === 'fout' ? 2 : e === 'let' ? 1 : 0; }
+    function groep(keys, naam, namen) {
+      var gevuld = keys.filter(function (s) { return w(s) !== null; });
+      if (gevuld.length < 2) return;
+      var vals = gevuld.map(w), mx = Math.max.apply(null, vals), mn = Math.min.apply(null, vals), e = ernstVan(mx - mn);
+      if (!e) return;
+      var med = vals.length === 3 ? vals.slice().sort(function (a, b) { return a - b; })[1] : null;
+      gevuld.forEach(function (s) { var x = w(s); if (med === null) zet(s, e); else if (Math.abs(x - med) > 10) zet(s, ernstVan(x - med)); });
+      regels.push({ ernst: e, keys: gevuld, tekst: naam + ': ' + gevuld.map(function (s) { return namen[keys.indexOf(s)] + ' ' + getal(w(s)); }).join(', ') + ' (verschil ' + getal(mx - mn) + ' mm)' });
+    }
+    function mid(keys) { var v = keys.map(w).filter(function (x) { return x !== null; }).sort(function (a, b) { return a - b; }); return v.length ? v[Math.floor((v.length - 1) / 2)] : null; }
+    ['bi', 'bu'].forEach(function (set) {
+      var p = set === 'bi' ? '' : 'bu_', sn = set === 'bi' ? 'binnen sp.' : 'buiten sp.';
+      groep([p + 'b_boven', p + 'b_midden', p + 'b_onder'], 'Breedte ' + sn, ['boven', 'midden', 'onder']);
+      if (boog) groep([p + 'h_links', p + 'h_rechts'], 'Hoogte ' + sn, ['links', 'rechts']);   // bij een boog is de hoogte in het midden anders
+      else groep([p + 'h_links', p + 'h_midden', p + 'h_rechts'], 'Hoogte ' + sn, ['links', 'midden', 'rechts']);
+    });
+    function diag(k1, k2, naam, maten) {
+      var a = w(k1), b = w(k2);
+      if (a !== null && b !== null) { var e = ernstVan(a - b); if (e) { zet(k1, e); zet(k2, e); regels.push({ ernst: e, keys: [k1, k2], tekst: naam + ': D1 ' + getal(a) + ', D2 ' + getal(b) + ' (verschil ' + getal(Math.abs(a - b)) + ' mm: scheef?)' }); } }
+      if (!maten) return;
+      [[k1, a], [k2, b]].forEach(function (x) {
+        if (x[1] === null) return;
+        var best = null;
+        maten.forEach(function (bh) { if (bh[0] === null || bh[1] === null) return; var d = boog ? (x[1] < Math.max(bh[0], bh[1]) ? x[1] - Math.max(bh[0], bh[1]) : 0) : x[1] - Math.round(Math.hypot(bh[0], bh[1])); if (best === null || Math.abs(d) < Math.abs(best.d)) best = { d: d, b: bh[0], h: bh[1] }; });
+        if (!best) return;
+        var e2 = Math.abs(best.d) > 40 ? 'fout' : Math.abs(best.d) > 15 ? 'let' : '';
+        if (!e2) return;
+        zet(x[0], e2);
+        regels.push({ ernst: e2, keys: [x[0]], tekst: (x[0] === k1 ? 'D1 ' : 'D2 ') + getal(x[1]) + (boog ? ' is korter dan de breedte of de hoogte (' + getal(best.b) + ' x ' + getal(best.h) + ')' : ' past niet bij ' + getal(best.b) + ' x ' + getal(best.h) + ' (verwacht ' + getal(Math.round(Math.hypot(best.b, best.h))) + ', ' + twD(best.d) + ')') });
+      });
+    }
+    diag('diag_1', 'diag_2', 'Diagonalen', [[mid(['b_boven', 'b_midden', 'b_onder']), mid(['h_links', 'h_midden', 'h_rechts'])], [mid(['bu_b_boven', 'bu_b_midden', 'bu_b_onder']), mid(['bu_h_links', 'bu_h_midden', 'bu_h_rechts'])]]);
+    kv.onderdelen.forEach(function (o) { if (o.soort === 'Kruismaat') diag('o.' + o.id + '.d1', 'o.' + o.id + '.d2', 'Kruismaat', null); });
+    regels.sort(function (a, b) { return rang(b.ernst) - rang(a.ernst); });
+    return { per: per, regels: regels, ergst: regels.length ? regels[0].ernst : '' };
+  }
+  /** De ergste controle van een kozijn over beide zijden (voor de lijst): 'fout', 'let' of ''. */
+  function nametenVan(k) {
+    var e = twControle(k).ergst;
+    if (e !== 'fout' && M.heeftZijde(k, 'binnen')) { var e2 = twControle(kozijnZijde(k, 'binnen')).ergst; if (e2 === 'fout' || !e) e = e2 || e; }
+    return e;
+  }
+  /** 1.2.1 (B4): per richting alle maten die anders zijn dan de voorbereiding (> 10 mm), de grootste eerst. */
+  function voorbAfw(kv, em) {
+    var r = [];
+    if (!em) return r;
+    [['bi', ''], ['bu', 'bu_']].forEach(function (sp) {
+      [['Breedte', ['b_boven', 'b_midden', 'b_onder'], ['boven', 'midden', 'onder']], ['Hoogte', ['h_links', 'h_midden', 'h_rechts'], ['links', 'midden', 'rechts']]].forEach(function (g) {
+        var l = [];
+        g[1].forEach(function (s, i) { var key = sp[1] + s, vb = twVoorb(kv, key, em), x = heel(waarde(kv, key)); if (vb !== null && x !== null && Math.abs(x - vb) > 10) l.push({ naam: g[2][i], w: x, d: x - vb, vb: vb }); });
+        if (!l.length) return;
+        l.sort(function (a, b) { return Math.abs(b.d) - Math.abs(a.d); });
+        r.push({ ernst: twAfw(l[0].d) === 'd-fout' ? 'fout' : 'let', tekst: g[0] + ' ' + SETNAAM[sp[0]].toLowerCase() + ' (voorb. ' + getal(l[0].vb) + '): ' + l.map(function (x) { return x.naam + ' ' + getal(x.w) + ' (' + twD(x.d) + ')'; }).join(', ') });
+      });
+    });
+    return r;
+  }
 
   // de toestand van het werkvlak (alleen in het geheugen): kozijn, categorie, set, de open maat en wat er getypt is, het paneel over de schets
   function twStaat(kid) {
-    if (!S.tw || S.tw.kid !== kid) S.tw = { kid: kid, tab: 'maat', set: null, key: null, soort: null, buf: '', vers: true, vel: null, zoom: 1, pn: null, fout: '' };
+    if (!S.tw || S.tw.kid !== kid) {
+      S.tw = { kid: kid, tab: 'maat', set: null, key: null, soort: null, buf: '', vers: true, vel: null, zoom: 1, pn: null, fout: '' };
+      // 1.2.1 (B19): een getal dat nog getypt werd (zonder Volgende) staat na herladen weer in het vakje
+      var bw = null; try { bw = JSON.parse(localStorage.getItem('inmeten-tw-buf') || 'null'); } catch (e) { bw = null; }
+      if (bw && bw.kid === kid && bw.key && /^\d{1,5}$/.test(String(bw.buf || ''))) { S.tw.key = bw.key; S.tw.pn = 'getal'; S.tw.buf = String(bw.buf); S.tw.vers = false; S.tw.set = twSetVan(bw.key) || null; }
+      else if (bw) try { localStorage.removeItem('inmeten-tw-buf'); } catch (e) { }
+    }
     return S.tw;
   }
   function twKozijn(kid) { var k = kozijnNu(kid); return k ? { k: k, zijde: zijdeVan(kid), kv: kozijnZijde(k, zijdeVan(kid)) } : null; }
@@ -5331,6 +5500,7 @@
     if (w !== '') w = String(+w);
     tw.fout = '';
     if (w !== waarde(x.k, sk)) zetInWachtrij({ soort: 'veld', kozijn: x.k.id, veld: sk, waarde: w, basis: basisVeld(x.k.id, sk) });
+    try { localStorage.removeItem('inmeten-tw-buf'); } catch (e) { }
     return true;
   }
   function twKeuzeZet(key, c) {
@@ -5349,6 +5519,8 @@
       if (i < 0) { l = vg; i = l.indexOf(vanKey); }
       return i > 0 ? l[i - 1] : null;
     }
+    var d1 = /^(o\.[^.]+\.)d1$/.exec(String(vanKey || ''));   // 1.2.1 (B11): na D1 van een kruismaat altijd D2
+    if (d1 && !waarde(x.kv, d1[1] + 'd2')) return d1[1] + 'd2';
     var nl = vg.filter(function (s) { return nodig[s]; });
     n = nl.length; i = nl.indexOf(vanKey);
     if (i < 0) { var vi = vg.indexOf(vanKey); i = -1; if (vi >= 0) for (j = 0; j < nl.length; j++) if (vg.indexOf(nl[j]) < vi) i = j; }
@@ -5360,10 +5532,13 @@
     if (tw.pn === 'getal' && !twBewaar()) { twToon(); return; }
     var van = tw.key, nx = twZoek(van, 1);
     if (nx) { twOpen(nx); return; }
+    // 1.2.1 (B8): de set die open staat is klaar, maar de andere set is nodig voor compleet: Volgende loopt daar vanzelf heen
+    var x = twKozijn(tw.kid), ander = tw.set === 'bi' ? 'bu' : 'bi', nd = x ? nodigVan(x.kv) : {};
+    var eerste = x && twInst().sets !== 'beide' ? twSetKeys(x.kv, ander).filter(function (s) { return nd[s] && !waarde(x.kv, s); })[0] : null;
+    if (eerste) { tw.set = ander; twOpen(eerste); toast('Nu ' + SETNAAM[ander].toLowerCase() + '.', 'ok'); return; }
     tw.pn = null; tw.key = null;
-    var x = twKozijn(tw.kid), buOpen = x && tw.set === 'bi' && twInst().sets !== 'beide' && twSetKeys(x.kv, 'bu').some(function (s) { return nodigVan(x.kv)[s] && !waarde(x.kv, s); });
     render(true);
-    toast(buOpen ? 'Alle nodige maten binnen sponning zijn ingevuld. Buiten sponning: tik Buiten sp.' : 'Alle nodige maten van ' + (x ? x.k.merk : 'dit kozijn') + ' zijn ingevuld.', 'ok');
+    toast('Alle nodige maten van ' + (x ? x.k.merk : 'dit kozijn') + ' zijn ingevuld.', 'ok');
   }
   function twVorige() {
     var tw = S.tw;
@@ -5377,9 +5552,17 @@
     if (tw.vers) { tw.buf = ''; tw.vers = false; }
     if (tw.buf.length >= 5) return;
     tw.buf = (tw.buf === '0' ? '' : tw.buf) + c; tw.fout = '';
+    twBufBewaar();
     twToon();
   }
-  function twWis() { var tw = S.tw; if (!tw || tw.pn !== 'getal') return; tw.buf = tw.vers ? '' : tw.buf.slice(0, -1); tw.vers = false; tw.fout = ''; twToon(); }
+  function twBufBewaar() {
+    var tw = S.tw;
+    try {
+      if (tw && tw.pn === 'getal' && !tw.vers && tw.buf) localStorage.setItem('inmeten-tw-buf', JSON.stringify({ kid: tw.kid, key: tw.key, buf: tw.buf }));
+      else localStorage.removeItem('inmeten-tw-buf');
+    } catch (e) { }
+  }
+  function twWis() { var tw = S.tw; if (!tw || tw.pn !== 'getal') return; tw.buf = tw.vers ? '' : tw.buf.slice(0, -1); tw.vers = false; tw.fout = ''; twBufBewaar(); twToon(); }
   /** Het getal in het paneel en in de schets bijwerken (zonder alles opnieuw te tekenen). */
   function twToon() {
     var tw = S.tw, x = tw && twKozijn(tw.kid); if (!x) return;
@@ -5388,9 +5571,30 @@
     var f = document.querySelector('.tw-pn .tw-fout'); if (f) { f.textContent = tw.fout || ''; f.classList.toggle('verborgen', !tw.fout); }
     var rv = document.querySelector('.tw-pn .tw-rv');
     if (rv) { rv.textContent = ''; voeg(rv, twRv(x, tw.key, tw.buf)); }
-    var tb = document.querySelector('.tw-top [data-knop=terug]'); if (tb) tb.disabled = !kanTerug() && !(tw.pn === 'getal' && !tw.vers);
+    var cv = document.querySelector('.tw-pn .tw-ctrl');
+    if (cv) { cv.textContent = ''; voeg(cv, twCtrl(x, tw.key, tw.vers ? undefined : tw.buf)); }
+    twKleur(document.querySelector('.tw-schets svg'), x, tw.key, tw.vers ? undefined : twGetypt(tw.buf));
+    var tb = document.querySelector('.tw-top [data-knop=terug]'); if (tb) tb.disabled = !kanTerug(tw.kid) && !(tw.pn === 'getal' && !tw.vers);
     var sk = M.opZijde(tw.key, x.zijde);
     [].forEach.call(document.querySelectorAll('.tw-werkvlak [data-veld="' + sk + '"] .mvak-t'), function (t) { t.textContent = tw.buf || '–'; });
+  }
+  /** 1.2.1 (B3): wat er getypt wordt telt mee in de controle zodra het een echte maat kan zijn (3 cijfers of meer). */
+  function twGetypt(buf) { buf = String(buf || ''); return buf.length >= 3 ? heel(buf) : null; }
+  /** De regel(s) van de controle bij de maat die open staat (oranje of rood), voor het cijferblok. */
+  function twCtrl(x, key, buf) {
+    var c = twControle(x.kv, key, buf === undefined ? undefined : twGetypt(buf)), l = c.regels.filter(function (r) { return r.keys.indexOf(key) >= 0; });
+    return l.slice(0, 2).map(function (r) { return el('div', { class: 'tw-melding twee ' + r.ernst }, r.tekst + (r.ernst === 'fout' ? '. Nameten?' : '')); });
+  }
+  /** 1.2.1 (B21): de vakjes in de schets houden hun kleur: oranje of rood bij een afwijking van de voorbereiding of een tegenstrijdige maat. */
+  function twKleur(root, x, nuKey, nuW) {
+    if (!root || !x) return;
+    var c = twControle(x.kv, nuKey, nuW), em = twEm(x);
+    [].forEach.call(root.querySelectorAll('.mvak.wv[data-veld]'), function (g) {
+      var sk = g.getAttribute('data-veld'), key = x.zijde === 'binnen' ? sk.replace(/^vb\./, '') : sk, e = c.per[key] || '';
+      var w = key === nuKey && nuW !== undefined ? nuW : heel(waarde(x.kv, key)), vb = w !== null ? twVoorb(x.kv, key, em) : null;
+      if (vb !== null) { var a = twAfw(w - vb), e2 = a === 'd-fout' ? 'fout' : a === 'd-let' ? 'let' : ''; if (e2 === 'fout' || (e2 && !e)) e = e2; }
+      g.classList.toggle('afw-let', e === 'let'); g.classList.toggle('afw-fout', e === 'fout');
+    });
   }
   function twEm(x) {
     var z = zicht(), t = z.tekeningen.filter(function (y) { return y.id === x.k.tekening; })[0];
@@ -5400,6 +5604,12 @@
   /** Rechts in het paneel: de voorbereiding en het verschil (groen tot 10 mm, oranje tot 30, rood daarboven). */
   function twRv(x, key, buf) {
     var vb = twVoorb(x.kv, key, twEm(x)), w = heel(buf);
+    var dm = /^(diag_|o\.[^.]+\.d)([12])$/.exec(String(key || ''));   // 1.2.1 (B11): bij een diagonaal het verschil D1 - D2 (scheefstand)
+    if (dm) {
+      var ander = heel(waarde(x.kv, dm[1] + (dm[2] === '1' ? '2' : '1'))), dd = w !== null && ander !== null && String(buf).length >= String(ander).length ? Math.abs(w - ander) : null;
+      var r = [vb !== null ? el('div', null, 'voorb. ≈ ' + getal(vb)) : null, ander !== null ? el('div', null, (dm[2] === '1' ? 'D2 ' : 'D1 ') + getal(ander)) : null, dd !== null ? el('div', { class: 'tw-d ' + twAfw(dd), 'data-tw': 'd1d2' }, 'D1−D2 ' + getal(dd)) : null];
+      return r;
+    }
     if (vb === null) return null;
     var vol = w !== null && String(w).length >= String(vb).length, d = vol ? w - vb : null;
     return [el('div', null, 'voorb. ≈ ' + getal(vb)), d !== null ? el('div', { class: 'tw-d ' + twAfw(d) }, twD(d)) : null];
@@ -5480,6 +5690,11 @@
       var zw = vb.width / S.tw.zoom, zh = vb.height / S.tw.zoom;
       s.setAttribute('viewBox', Math.max(0, Math.min(vb.width - zw, cx - zw / 2)).toFixed(1) + ' ' + Math.max(0, Math.min(vb.height - zh, cy - zh / 2)).toFixed(1) + ' ' + zw.toFixed(1) + ' ' + zh.toFixed(1));
     }
+    if (!o.alleenVorm) {
+      var xk = twKozijn(kid); if (xk) twKleur(s, xk, S.tw && S.tw.pn === 'getal' ? S.tw.key : null, S.tw && S.tw.pn === 'getal' && !S.tw.vers ? twGetypt(S.tw.buf) : undefined);
+      // 1.2.1 (B19): wat nog getypt wordt (ook na herladen) staat in de schets, niet de oude waarde
+      if (xk && S.tw && S.tw.pn === 'getal' && !S.tw.vers) [].forEach.call(s.querySelectorAll('[data-veld="' + M.opZijde(S.tw.key, xk.zijde) + '"] .mvak-t'), function (q) { q.textContent = S.tw.buf || '–'; });
+    }
     if (S.vrij) vrijTekenen(s, kid, zijde);
     else if (S.stretch) stretchSlepen(s, kid, zijde);
     else if (S.kruisKies) kruisKlik(s, kid, zijde);
@@ -5517,6 +5732,16 @@
     function naarKozijn(k2) { opslaanEn(function () { ga('#/p/' + p.id + '/k/' + k2.id); }); }
     function terugNaar() { opslaanEn(function () { ga(terugB ? terugB.hash : t && !t.los ? '#/p/' + p.id + '/t/' + t.id : '#/p/' + p.id + '/kozijnen'); }); }
     var terugTekst = terugB ? terugB.tekst : t && !t.los ? 'Terug naar de tekening' : 'Terug naar de lijst';
+    /** 1.2.1 (B1, B2): Ongedaan maken / Opnieuw alleen in dit kozijn. Bij Opmerkingen eerst zeggen wat er weggaat (foto's en opmerkingen gaan niet terug). */
+    function twTerug(opn) {
+      if (!twSluitPn()) return;
+      if (!opn && tab === 'opm' && !(S.twTerugOk && S.twTerugOk.kid === kid && S.twTerugOk.tot > Date.now())) {
+        var vb = stapVoorbeeld(kid);
+        if (vb) { S.twTerugOk = { kid: kid, tot: Date.now() + 8000 }; toast('Foto' + String.fromCharCode(39) + 's en opmerkingen gaan niet terug. Nog een keer tikken maakt dit ongedaan: ' + vb + '.'); return; }
+      }
+      S.twTerugOk = null;
+      terugOfOpnieuw(opn, kid);
+    }
 
     // de balk bovenin
     var top = el('div', { class: 'tw-top', role: 'toolbar', 'aria-label': 'Kozijn' },
@@ -5525,9 +5750,9 @@
       el('div', { class: 'tw-naam' }, el('b', null, k.merk), el('small', { 'data-tw': 'teller', title: 'Nodige maten ingevuld' }, vol + '/' + alle.length)),
       twKnop('volgend', volgende ? 'Volgend kozijn: ' + volgende.merk : 'Geen volgend kozijn', function () { if (volgende) naarKozijn(volgende); }, { 'data-tw': 'volgend', disabled: !volgende }),
       el('span', { class: 'tw-sp' }),
-      twKnop('terug', 'Ongedaan maken', function () { if (twSluitPn()) terugZetten(); }, { 'data-knop': 'terug', disabled: !kanTerug() && !(tw.pn === 'getal' && !tw.vers) }),
-      twKnop('opnieuw', 'Opnieuw', function () { if (twSluitPn()) opnieuwDoen(); }, { 'data-knop': 'opnieuw', disabled: !kanOpnieuw() }),
-      twKnop(twMic(), 'Inspreken', function () { if (!twSluitPn()) return; tw.vel = tw.vel === 'spraak' ? null : 'spraak'; if (tw.vel !== 'spraak') spraakStop(); render(true); }, { 'data-knop': 'inspreken', class: tw.vel === 'spraak' ? 'aan' : '' }),
+      twKnop('terug', 'Ongedaan maken', function () { twTerug(false); }, { 'data-knop': 'terug', disabled: !kanTerug(kid) && !(tw.pn === 'getal' && !tw.vers) }),
+      twKnop('opnieuw', 'Opnieuw', function () { twTerug(true); }, { 'data-knop': 'opnieuw', disabled: !kanOpnieuw(kid) }),
+      twKnop(twMic(), 'Inspreken', function () { if (!twSluitPn()) return; tw.vel = tw.vel === 'spraak' ? null : 'spraak'; if (tw.vel !== 'spraak') spraakStop(); else S.twMicAan = true; render(true); }, { 'data-knop': 'inspreken', class: tw.vel === 'spraak' ? 'aan' : '' }),
       twKnop('klaar', 'Kozijn klaar', function () { if (!twSluitPn()) return; tw.vel = tw.vel === 'klaar' ? null : 'klaar'; render(true); }, { 'data-tw': 'klaar', class: 'groen' + (tw.vel === 'klaar' ? ' aan' : '') }));
 
     // het werkvlak
@@ -5551,7 +5776,7 @@
     else if (tw.pn === 'getal' || tw.pn === 'keuze') { cap = 'Nu: ' + twLabel(kv, tw.key, zijde).wat; capRust = false; }
     else if (tw.pn === 'vul') { cap = 'Nu: vak ' + (tw.vak + 1); capRust = false; }
     else if (tab === 'maat') cap = alle.length && vol === alle.length ? 'Alle nodige maten zijn ingevuld' : 'Tik een maat in de schets of kies hieronder';
-    else if (tab === 'vorm') cap = 'Tik een vak voor de vulling, een TS of TO om hem te wijzigen';
+    else if (tab === 'vorm') cap = 'Tik een vak (vulling) of een TS/TO (wijzigen)';   // 1.2.1 (B18): korter, past op 360
     else if (tab === 'extra') cap = 'Kozijnhout, roeden en roosters';
     else cap = 'Opmerkingen en foto' + String.fromCharCode(39) + 's';
     if (tekenModus) capRust = false;
@@ -5579,7 +5804,7 @@
         onclick: function () { tw.tab = c[0]; tw.pn = null; tw.key = null; tw.vel = c[0] === 'opm' ? 'opm' : c[0] === 'extra' ? 'hout' : null; S.vrij = false; S.stretch = null; S.kruisKies = null; S.roedeTek = false; S.roosterTek = false; render(true); } },
         twIco(c[1]), el('span', null, c[2]), n ? el('i', { class: 'tw-tel' }, String(n)) : null);
     }))];
-    return el('div', { class: 'tw-scherm' + (zijde === 'binnen' ? ' vanuit-binnen' : '') }, top, wv, onder);
+    return el('div', { class: 'tw-scherm' + (zijde === 'binnen' ? ' vanuit-binnen' : '') }, top, wv, el('div', { class: 'tw-onder' }, onder));   // 1.2.1 (B5): dwars staat dit rechts van de schets
 
     // ---- de strook met keuzes van de categorie
     function stip(keys) {
@@ -5640,13 +5865,20 @@
       var inn = el('div', { class: 'tw-vel-in' }), heel2 = v === 'lijst' || v === 'klaar' || v === 'spraak';
       if (v === 'lijst') inn.appendChild(twLijst());
       else if (v === 'klaar') inn.appendChild(twKlaar());
-      else if (v === 'spraak') { inn.appendChild(spraakBlok(kid, t)); }
+      else if (v === 'spraak') {   // 1.2.1 (B18): een titel, en de microfoon gaat met dezelfde tik meteen aan
+        inn.appendChild(spraakBlok(kid, t));
+        if (S.twMicAan) { S.twMicAan = false; setTimeout(function () { var m = spraakNu && spraakNu.p.herkenner; var b = inn.querySelector('[data-spraak=mic]'); if (m && m.kan && !m.aan && b && !b.disabled) b.click(); }, 30); }
+      }
       else if (v === 'hout') {
-        inn.appendChild(el('div', { class: 'knoppenrij tw-snel' }, el('span', { class: 'zacht klein' }, 'Snel:'), ['67x114', '67x139', '56x114'].map(function (h) {
+        // 1.2.1 (B17): een snelknop vult alle lege kozijnhoutvelden (LS, RS, BD, OD en elke TS/TO)
+        inn.appendChild(el('div', { class: 'knoppenrij tw-snel' }, el('span', { class: 'zacht klein' }, 'Alle lege:'), ['67x114', '67x139', '56x114'].map(function (h) {
           return el('button', { type: 'button', class: 'knop klein', 'data-hout': h, onclick: function () {
-            var vrijV = [].slice.call(inn.querySelectorAll('input[data-veld^="hout_"]')).filter(function (i) { return !i.value; })[0] || inn.querySelector('input[data-veld^="hout_"]');
-            if (vrijV) { vrijV.value = h; vrijV.dispatchEvent(new Event('change')); }
-          } }, h);
+            var leeg = [].slice.call(inn.querySelectorAll('.maat input')).filter(function (i) { return !i.value.trim(); });
+            if (!leeg.length) { toast('Alle onderdelen hebben al kozijnhout. Wijzig een veld zelf.'); return; }
+            leeg.forEach(function (i) { i.value = h; i.dispatchEvent(new Event('change')); });
+            toast('Kozijnhout ' + h + ' bij ' + leeg.length + (leeg.length === 1 ? ' onderdeel.' : ' onderdelen.'));
+            render(true);
+          } }, 'Alles ' + h);
         }), el('button', { type: 'button', class: 'knop klein', onclick: function () {
           var ls = waarde(k, 'hout_ls'); if (!ls) { toast('Vul eerst de linkerstijl (LS) in.'); return; }
           ['hout_rs', 'hout_bd', 'hout_od'].forEach(function (s) { if (!waarde(k, s)) zetInWachtrij({ soort: 'veld', kozijn: kid, veld: s, waarde: ls, basis: basisVeld(kid, s) }); });
@@ -5690,19 +5922,27 @@
     }
     function twKlaar() {
       var d = el('div', { class: 'tw-klaar' }), open = k.ontbreekt;
-      var aw = (p.fase || 'voorbereiding') !== 'voorbereiding' && !k.bouw && !k.vv ? afwVan(k, t) : [];
-      d.appendChild(el('div', { class: 'rij' }, st(k.status), faseChip(k), k.bouw ? el('span', { class: 'kz-label nieuw' }, 'nieuw op de bouw') : k.vv ? el('span', { class: 'kz-label vervalt' }, 'vervalt') : null,
+      // 1.2.1 (B4): de maten per richting (alle afwijkingen, de grootste eerst) in plaats van alleen de eerste maat; geen "uit de tekening" bij een eigen maat
+      var aw = (p.fase || 'voorbereiding') !== 'voorbereiding' && !k.bouw && !k.vv ? afwVan(k, t).filter(function (a) { return a.soort !== 'maat'; }) : [];
+      var va = !k.bouw && !k.vv ? voorbAfw(kv, twEm({ k: k, kv: kv })) : [], ctl = twControle(kv), nm = nametenVan(k);
+      d.appendChild(el('div', { class: 'rij' }, st(k.status), nm ? el('span', { class: 'kz-label nameten ' + nm, 'data-tw': 'nameten' }, 'nameten?') : null, faseChip(k), k.bouw ? el('span', { class: 'kz-label nieuw' }, 'nieuw op de bouw') : k.vv ? el('span', { class: 'kz-label vervalt' }, 'vervalt') : null,
         k.wasMerk && k.wasMerk.length ? el('span', { class: 'zacht klein' }, 'was ' + k.wasMerk.join(', ')) : null));
       d.appendChild(el('p', { 'data-tw': 'klaar-tekst' }, vol + ' van ' + alle.length + ' nodige maten ingevuld. ' + (open.length ? 'Nog open: ' + open.join(', ') + '.' : 'Alles uit de lijst voor compleet is ingevuld.')));
-      d.appendChild(el('p', { class: 'zacht klein' }, 'Ingemeten: ' + M.zijdeTekst(M.zijdeStatus(k, compleetLijst()))));
+      var zs = M.zijdeStatus(k, compleetLijst()), zw = ['buiten', 'binnen'].filter(function (x) { return zs[x] !== 'rood'; }).map(function (x) { return 'vanuit ' + x + (zs[x] === 'groen' ? ' ✓' : ' (deels)'); });
+      d.appendChild(el('p', { class: 'zacht klein', 'data-tw': 'gemeten-vanuit' }, zw.length ? 'Gemeten ' + zw.join(' · ') : 'Nog niets gemeten'));   // 1.2.1 (B13)
       if (k.vv) d.appendChild(el('div', { class: 'let' }, 'Vervalt / niet aanwezig' + (k.vv.opm ? ': ' + k.vv.opm : '') + '. Dit kozijn telt niet mee bij wat nog mist.'));
-      if (aw.length) d.appendChild(el('div', { class: 'afw-vak' }, el('b', null, 'Anders dan de voorbereiding: '), aw.map(function (a) { return a.tekst; }).join(' · ')));
+      if (ctl.regels.length) d.appendChild(el('div', { class: 'tw-ctrlvak ' + ctl.ergst, 'data-tw': 'klaar-controle' }, el('b', null, ctl.ergst === 'fout' ? 'Maten kloppen niet met elkaar: nameten?' : 'Let op, maten wijken onderling af:'), ctl.regels.map(function (r) { return el('div', { class: r.ernst }, r.tekst); })));   // 1.2.1 (B3)
+      if (va.length || aw.length) d.appendChild(el('div', { class: 'afw-vak', 'data-tw': 'klaar-afw' }, el('b', null, 'Anders dan de voorbereiding: '), va.map(function (a) { return el('div', { class: a.ernst }, a.tekst); }), aw.length ? el('div', null, aw.map(function (a) { return a.tekst; }).join(' · ')) : null));
       if (k.plat && O.gemeten(k).h === null) d.appendChild(el('div', { class: 'let plat-melding' }, el('b', null, 'Uit de plattegrond: hoogte en vorm nog open. '), 'Vul de hoogte in en maak de vorm af bij Vorm.'));
-      var eerste = twZoek('', 1);
+      var eerste = twZoek('', 1) || twAlleKeys(kv).filter(function (s) { return nodig[s] && !waarde(kv, s); })[0];   // 1.2.1 (B14): ook als de open maten in de andere set staan
       var kn = el('div', { class: 'tw-klaar-knoppen' });
-      if (eerste) kn.appendChild(el('button', { type: 'button', class: 'knop', 'data-tw': 'eerste-open', onclick: function () { twOpen(eerste); } }, 'Naar de eerste open maat'));
+      if (eerste) kn.appendChild(el('button', { type: 'button', class: 'knop', 'data-tw': 'eerste-open', onclick: function () { tw.vel = null; twOpen(eerste); } }, 'Naar de eerste open maat'));
       if (nieuwStap) kn.appendChild(el('button', { type: 'button', class: 'knop goud', 'data-knop': 'naar-plek', onclick: function () { opslaanEn(function () { ga('#/p/' + p.id + '/plek/' + kid); }); } }, 'Volgende: plek'));
       if (volgende) kn.appendChild(el('button', { type: 'button', class: 'knop hoofd', 'data-tw': 'klaar-volgend', onclick: function () { naarKozijn(volgende); } }, 'Volgend kozijn: ' + volgende.merk));
+      else if (!nieuwStap && t && !t.los) {   // 1.2.1 (B14): het laatste kozijn van een gevel: door naar de volgende gevel
+        var gev = z.tekeningen.filter(function (x) { return !x.los && x.gebruik === t.gebruik && z.kozijnen.some(function (y) { return y.tekening === x.id; }); }), gi = gev.indexOf(t), vg = gi >= 0 ? gev[gi + 1] : null;
+        if (vg) kn.appendChild(el('button', { type: 'button', class: 'knop hoofd', 'data-tw': 'klaar-volgende-gevel', onclick: function () { opslaanEn(function () { ga('#/p/' + p.id + '/t/' + vg.id); }); } }, 'Volgende ' + (t.gebruik === 'plattegrond' ? 'plattegrond' : 'gevel') + ': ' + vg.naam));
+      }
       kn.appendChild(el('button', { type: 'button', class: 'knop', 'data-tw': 'klaar-terug', onclick: terugNaar }, terugTekst));
       if (k.bouw && t && t.los && !nieuwStap) kn.appendChild(el('button', { type: 'button', class: 'knop', 'data-knop': 'plek-geven', onclick: function () { S.toevoegen = null; opslaanEn(function () { ga('#/p/' + p.id + '/plek/' + kid); }); } }, 'Plek geven'));
       if (!k.bouw && (p.fase || 'voorbereiding') !== 'voorbereiding') kn.appendChild(el('button', { type: 'button', class: 'knop', 'data-knop': 'vervalt', onclick: function () { vervaltDialoog(k); } }, k.vv ? 'Toch aanwezig' : 'Vervalt / niet aanwezig'));
@@ -5729,10 +5969,11 @@
         el('button', { type: 'button', class: 'knop hoofd', 'data-tw': 'pn-klaar', onclick: function () { if (twSluitPn()) render(true); } }, 'Klaar')));
       return p;
     }
-    var ket = kv.reken && kv.reken.ketting || [];
+    var ket = (kv.reken && kv.reken.ketting || []).filter(function (s) { var m = /\((\d+) mm verschil\)/.exec(s); return !m || +m[1] > 5; });   // 1.2.1 (B10): pas boven 5 mm
     p.appendChild(el('div', { class: 'tw-getal' + (tw.vers && tw.buf ? ' vers' : ''), 'data-tw': 'getal' }, el('span', { class: 'w' }, tw.buf), el('span', { class: 'mm' }, 'mm')));
     p.appendChild(el('div', { class: 'tw-fout' + (tw.fout ? '' : ' verborgen'), role: 'alert' }, tw.fout || ''));
-    if (ket.length && RE_KETTING.test(key)) p.appendChild(el('div', { class: 'tw-melding' }, 'Telt niet op: ' + ket[0]));
+    p.appendChild(el('div', { class: 'tw-ctrl', 'data-tw': 'controle' }, twCtrl(x, key, tw.vers ? undefined : tw.buf)));   // 1.2.1 (B3): tegenstrijdige maten
+    if (ket.length && RE_KETTING.test(key)) p.appendChild(el('div', { class: 'tw-melding twee' }, 'Telt niet op: ' + ket[0]));
     var kp = el('div', { class: 'tw-kp' });
     function t(tekst, kl, op, a) { var o = { type: 'button', class: kl || '', onclick: op }, y; for (y in (a || {})) o[y] = a[y]; return el('button', o, tekst); }
     [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9']].forEach(function (rij, ri) {
@@ -5741,7 +5982,7 @@
       if (ri === 1) kp.appendChild(t('‹ Vorige', 'fn', twVorige, { 'data-tw': 'vorige' }));
       if (ri === 2) kp.appendChild(t('Volgende ›', 'vg', twVolgende, { 'data-tw': 'volgende' }));
     });
-    kp.appendChild(el('button', { type: 'button', class: 'fn', 'aria-label': 'Inspreken', 'data-tw': 'mic', onclick: function () { if (!twSluitPn()) return; tw.vel = 'spraak'; render(true); } }, twMic()));
+    kp.appendChild(el('button', { type: 'button', class: 'fn', 'aria-label': 'Inspreken', 'data-tw': 'mic', onclick: function () { if (!twSluitPn()) return; tw.vel = 'spraak'; S.twMicAan = true; render(true); } }, twMic()));
     kp.appendChild(t('0', 'c', function () { twDruk('0'); }, { 'data-cijfer': '0' }));
     kp.appendChild(t('Klaar', 'fn', function () { if (twSluitPn()) render(true); }, { 'data-tw': 'pn-klaar' }));
     p.appendChild(kp);
@@ -5889,8 +6130,44 @@
   // (een sleepbeweging, een handeling op meer kozijnen). Na een nieuwe handeling is Opnieuw leeg. 1.1 (wens 49): de maten horen er ook bij (Overnemen van het inspreken, en met de hand); foto's en opmerkingen niet.
   var TERUG_MAX = 40, stapOpen = null, stapKlok = null, inTerug = false;
   function stapels() { if (!S.stappen || S.stappen.pid !== S.projId) S.stappen = { pid: S.projId, terug: [], opnieuw: [] }; return S.stappen; }
-  function kanTerug() { var s = stapels(); return !!(stapOpen || s.terug.length); }
-  function kanOpnieuw() { return !stapOpen && stapels().opnieuw.length > 0; }
+  // 1.2.1 (B1): in het werkvlak gaan Ongedaan maken en Opnieuw alleen over het kozijn dat open staat (een stap die alleen dat kozijn raakt)
+  function stapAlleen(s, kid) { var ks = Object.keys(s.k); return ks.length === 1 && ks[0] === kid && !Object.keys(s.t).length; }
+  function stapIndex(l, kid) { if (!kid) return l.length - 1; for (var i = l.length - 1; i >= 0; i--) if (stapAlleen(l[i], kid)) return i; return -1; }
+  function kanTerug(kid) { var s = stapels(); if (kid) return !!(stapOpen && stapAlleen(stapOpen, kid)) || stapIndex(s.terug, kid) >= 0; return !!(stapOpen || s.terug.length); }
+  function kanOpnieuw(kid) { var s = stapels(); return !stapOpen && (kid ? stapIndex(s.opnieuw, kid) >= 0 : s.opnieuw.length > 0); }
+  /** Het kozijn van het werkvlak (alleen als het werkvlak open is), anders null. */
+  function stapKid() { return S.tw && document.body.classList.contains('tw-blad') ? S.tw.kid : null; }
+  /** 1.2.1 (B1, B2): wat een stap terug (of opnieuw) doet, in woorden: "K08: hoogte rechts binnen sponning 786 weggehaald". doel = de toestand die terugkomt, nu = zoals het nu is. */
+  function maatNaam(k, key) {
+    var bin = /^vb\./.test(key), b = key.replace(/^vb\./, ''), t = key;
+    try { var lb = twLabel(k, b, bin ? 'binnen' : 'buiten'), set = twSetVan(b); t = lb.wat.toLowerCase() + (set ? ' ' + SETNAAM[set].toLowerCase() : ''); } catch (e) { var d = veldDef(b); t = d ? d.label.toLowerCase() : b; }
+    return t + (bin ? ' (vanuit binnen)' : '');
+  }
+  function stapTekst(doel, nu) {
+    var z = zicht(), k = z && z.kozijnen.filter(function (x) { return x.id === (doel.id || nu.id); })[0], merk = (nu && nu.merk) || doel.merk || (k && k.merk) || 'kozijn', r = [];
+    if (doel.weg && nu && !nu.weg) return merk + ': kozijn weggehaald';
+    if (!doel.weg && nu && nu.weg) return merk + ': kozijn teruggezet';
+    var dv = doel.velden || {}, nv = (nu && nu.velden) || {};
+    Object.keys(dv).concat(Object.keys(nv)).filter(function (s, i, a) { return a.indexOf(s) === i; }).forEach(function (s) {
+      var a = dv[s] || '', b = nv[s] || '';
+      if (a === b) return;
+      var naam = k ? maatNaam(k, s) : s;
+      r.push(!a ? naam + ' ' + getal(b) + ' weggehaald' : !b ? naam + ' ' + getal(a) + ' teruggezet' : naam + ' ' + getal(b) + ' → ' + getal(a));
+    });
+    var dOnd = doel.onds || {}, nOnd = (nu && nu.onds) || {};
+    Object.keys(nOnd).forEach(function (id) { if (!dOnd[id]) r.push(nOnd[id].soort + ' weggehaald'); else if (JSON.stringify(dOnd[id]) !== JSON.stringify(nOnd[id])) r.push(nOnd[id].soort + ' teruggezet'); });
+    Object.keys(dOnd).forEach(function (id) { if (!nOnd[id]) r.push(dOnd[id].soort + ' teruggezet'); });
+    if (nu && JSON.stringify(doel.geo || null) !== JSON.stringify(nu.geo || null)) r.push('vorm teruggezet');
+    if (nu && doel.merk && nu.merk && doel.merk !== nu.merk) r.push('merk ' + nu.merk + ' → ' + doel.merk);
+    if (!r.length) return merk + ': een stap terug';
+    return merk + ': ' + r.slice(0, 2).join(', ') + (r.length > 2 ? ' en nog ' + (r.length - 2) : '');
+  }
+  /** Wat Ongedaan maken in het werkvlak nu zou doen (zonder het te doen), of null. */
+  function stapVoorbeeld(kid) {
+    stapSluit();
+    var st = stapels(), i = stapIndex(st.terug, kid);
+    return i < 0 ? null : stapTekst(st.terug[i].k[kid], kzToestand(kid));
+  }
   function ondToestand(o) { var r = { soort: o.soort, positie: o.positie || '', vanaf: o.vanaf || '', opm: o.opm || '' }; ONDEXTRA.forEach(function (x) { if (o[x] !== undefined && o[x] !== '') r[x] = kloon(o[x]); }); return r; }
   function kzToestand(id) {
     var z = zicht(), k = z && z.kozijnen.filter(function (x) { return x.id === id; })[0];
@@ -5923,7 +6200,8 @@
     var st = stapels(); if (st.pid !== s.pid) return;
     st.terug.push(s); if (st.terug.length > TERUG_MAX) st.terug.shift();
     st.opnieuw = [];
-    document.querySelectorAll('[data-knop=terug],[data-knop=opnieuw]').forEach(function (b) { b.disabled = b.getAttribute('data-knop') === 'terug' ? !kanTerug() : !kanOpnieuw(); });
+    var kid = stapKid();
+    document.querySelectorAll('[data-knop=terug],[data-knop=opnieuw]').forEach(function (b) { b.disabled = b.getAttribute('data-knop') === 'terug' ? !kanTerug(kid) : !kanOpnieuw(kid); });
   }
   var PAD_KZ = { '/api/k/vorm': 1, '/api/k/kozijnweg': 1, '/api/k/merk': 1, '/api/kozijnplek': 1 }, PAD_TK = { '/api/k/schaal': 1, '/api/k/koppel': 1, '/api/k/fasevlakken': 1 };
   function stapVoorPad(pad, b) {
@@ -5937,23 +6215,25 @@
   /** Voor de oude plekken (0.5): de vorm van deze kozijnen onthouden. */
   function bewaarTerug(kozijnen) { stapNoteer(kozijnen.map(function (k) { return k.id; })); }
   /** Een stap terug (opnieuw = false) of opnieuw (true). */
-  function terugOfOpnieuw(opnieuw) {
+  function terugOfOpnieuw(opnieuw, kid) {
     stapSluit();
-    var st = stapels(), van = opnieuw ? st.opnieuw : st.terug, naar = opnieuw ? st.terug : st.opnieuw, s = van[van.length - 1];
-    if (!s) { toast(opnieuw ? 'Er is niets om opnieuw te doen.' : 'Er is niets om terug te zetten.'); return Promise.resolve(false); }
+    var st = stapels(), van = opnieuw ? st.opnieuw : st.terug, naar = opnieuw ? st.terug : st.opnieuw, si = stapIndex(van, kid), s = van[si], tekst = '';
+    if (!s) { toast(opnieuw ? 'Er is niets om opnieuw te doen' + (kid ? ' in dit kozijn.' : '.') : 'Er is niets om terug te zetten' + (kid ? ' in dit kozijn.' : '.')); return Promise.resolve(false); }
     if (paneel) { if (!bewaarMaat()) return Promise.resolve(false); sluitPaneel(); }
     return eerstOpslaan().then(function () {
       var nu = { pid: s.pid, k: {}, t: {} };
       Object.keys(s.k).forEach(function (id) { nu.k[id] = kzToestand(id); });
       Object.keys(s.t).forEach(function (id) { var x = tekToestand(id); if (x) nu.t[id] = x; });
+      var ks = Object.keys(s.k);
+      if (ks.length === 1 && !Object.keys(s.t).length) tekst = stapTekst(s.k[ks[0]], nu.k[ks[0]]);   // 1.2.1 (B1): de melding zegt welk kozijn en welke maat
       // eerst de kozijnen die terugkomen, dan de rest (een merk dat vrijkomt)
       var kl = Object.keys(s.k).map(function (id) { return s.k[id]; }).sort(function (a, b) { return (a.weg ? 0 : 1) - (b.weg ? 0 : 1); });
       inTerug = true;
       return doe('/api/toestand', { kozijnen: kl, tekeningen: Object.keys(s.t).map(function (id) { return s.t[id]; }) }).then(function () {
-        inTerug = false; van.pop(); naar.push(nu);
+        inTerug = false; van.splice(van.indexOf(s), 1); naar.push(nu);
         return laadProject(S.projId);
       }, function (e) { inTerug = false; throw e; });
-    }).then(function () { toast(opnieuw ? 'Opnieuw gedaan.' : 'Een stap terug.', 'ok'); render(true); return true; })
+    }).then(function () { toast(tekst ? (opnieuw ? 'Opnieuw: ' : 'Ongedaan: ') + tekst + '.' : opnieuw ? 'Opnieuw gedaan.' : 'Een stap terug.', 'ok'); render(true); return true; })
       .catch(function (e) { toast(e.message, 'fout'); laadProject(S.projId).then(function () { render(true); }); return false; });
   }
   function terugZetten() { return terugOfOpnieuw(false); }
@@ -5972,6 +6252,8 @@
     var r = S.route && S.route.naam;
     if (r !== 'tekening' && r !== 'kozijn' && r !== 'fases' && r !== 'allegevels') return;
     e.preventDefault();
+    var kid = stapKid();   // 1.2.1 (B1): in het werkvlak alleen het kozijn dat open staat
+    if (kid) { if (!twSluitPn()) return; terugOfOpnieuw(!terug, kid); return; }
     if (terug) terugZetten(); else opnieuwDoen();
   });
 
@@ -6117,7 +6399,11 @@
       [{ tekst: 'Annuleren', waarde: null }, { tekst: 'Verder', klasse: 'hoofd', waarde: 'ok' }]).then(function (ok) {
         if (!ok) return;
         if (soort === 'vak') { S.kruisKies = { werk: werk }; render(true); toast('Tik het vak aan.'); return; }
-        zetInWachtrij({ soort: 'onderdeel', kozijn: k.id, oid: nieuwId(), onderdeel: 'Kruismaat', positie: '', vanaf: '', opm: '', werk: werk, basis: 0 });
+        var wv = S.tw && S.tw.kid === k.id && telefoonBouw();
+        if (wv && werk === 'binnen') { S.tw.tab = 'maat'; S.tw.vel = null; twOpen('diag_1'); toast('De kruismaat over het hele kozijn binnenwerks zijn de diagonalen D1 en D2 bij Maatvoering.', 'ok'); return; }   // 1.2.1 (B11): niet twee keer dezelfde diagonalen
+        var oid = nieuwId();
+        zetInWachtrij({ soort: 'onderdeel', kozijn: k.id, oid: oid, onderdeel: 'Kruismaat', positie: '', vanaf: '', opm: '', werk: werk, basis: 0 });
+        if (wv) { S.tw.vel = null; twOpen('o.' + oid + '.d1'); toast('Kruismaat over het hele kozijn: vul D1 en D2 in.', 'ok'); return; }   // 1.2.1 (B11): meteen het cijferblok
         render(true);
         toast('Kruismaat over het hele kozijn: vul D1 en D2 in de tekening in.', 'ok');
       });
@@ -6134,6 +6420,7 @@
       var w = { soort: 'onderdeel', kozijn: kid, oid: nieuwId(), onderdeel: 'Kruismaat', positie: '', vanaf: '', opm: '', werk: werk, vx: Math.round((c[0] - R.x1) / (R.x2 - R.x1) * 10000) / 10000, vy: Math.round((R.yb - c[1]) / (R.yb - R.yt) * 10000) / 10000, basis: 0 };
       S.kruisKies = null;
       zetInWachtrij(naarOpslag(w, zijde));
+      if (S.tw && S.tw.kid === kid && telefoonBouw()) { S.tw.vel = null; twOpen('o.' + w.oid + '.d1'); toast('Kruismaat in vak ' + (vi + 1) + ': vul D1 en D2 in.', 'ok'); return; }   // 1.2.1 (B11)
       render(true);
       toast('Kruismaat in vak ' + (vi + 1) + ': vul D1 en D2 in de tekening in.', 'ok');
     });
@@ -6225,7 +6512,9 @@
     var kz = el('div', { class: 'keuzes' });
     function vul() {
       kz.textContent = '';
-      (S.stand.vanaf || []).forEach(function (v) { kz.appendChild(el('button', { type: 'button', class: v === vanaf ? 'aan' : '', onclick: function () { vanaf = v; vul(); } }, v)); });
+      // 1.2.1 (B18): een TO meet je vanaf onder of boven, een TS vanaf links of rechts (een oude afwijkende keuze blijft zichtbaar)
+      var mag = soort === 'TO' ? ['onder', 'boven'] : soort === 'TS' ? ['links', 'rechts'] : null;
+      (S.stand.vanaf || []).filter(function (v) { return !mag || mag.indexOf(v) >= 0 || v === vanaf; }).forEach(function (v) { kz.appendChild(el('button', { type: 'button', class: v === vanaf ? 'aan' : '', onclick: function () { vanaf = v; vul(); } }, v)); });
     }
     vul();
     var opm = el('input', { type: 'text', maxlength: 300, value: o ? o.opm : '', placeholder: soort === 'Ventilatierooster' ? 'bv. wit, zelfregelend' : soort === 'Ronding/boog' ? 'bv. segmentboog' : '' });
@@ -6323,7 +6612,7 @@
     var kz = el('div', { class: 'keuzes' });
     function vul() { kz.textContent = ''; (S.stand.fotoSoorten || ['buiten', 'binnen', 'detail']).forEach(function (s) { kz.appendChild(el('button', { type: 'button', class: s === soort ? 'aan' : '', onclick: function () { soort = s; vul(); } }, s)); }); }
     vul();
-    var notitie = el('input', { type: 'text', maxlength: 300, placeholder: 'notitie (mag leeg)' });
+    var notitie = el('input', { type: 'text', maxlength: 300, placeholder: 'notitie (mag leeg)', 'data-geen-focus': telefoonScherm() ? '1' : null });   // 1.2.1 (B18): op de telefoon geen toetsenbord over de foto
     var kb = Math.round(blobs.reduce(function (a, b) { return a + b.size; }, 0) / 1024);
     dialoog(blobs.length > 1 ? blobs.length + ' foto\'s bij ' + k.merk : 'Foto bij ' + k.merk, [
       el('img', { class: 'groot', src: url, alt: 'voorbeeld' }),
@@ -6569,7 +6858,9 @@
     var afwBlok = [el('h3', { style: 'margin-top:16px' }, 'Afwijkingenrapport'),
       el('p', { class: 'zacht klein' }, 'Een gemeten breedte of hoogte die meer afwijkt dan dit van de maat uit de schaal van de tekening, komt in het afwijkingenrapport (alleen bij een geschaalde tekening). ' + (kan ? 'Gaat mee in het projectbestand.' : 'Dit kiest kantoor.')),
       el('label', { class: 'veld' }, el('span', null, 'Afwijking melden vanaf (mm)'), afwMm)];
-    blokken.push(el('div', { class: 'blok' }, el('h2', null, 'Wanneer is een kozijn compleet (groen)?'),
+    // 1.2.1 (B22): op de bouw staan de keuzes van kantoor dicht (alleen bekijken), zodat Instellingen kort blijft
+    var compleetKop = kan ? el('h2', null, 'Wanneer is een kozijn compleet (groen)?') : null;
+    blokken.push(el(kan ? 'div' : 'details', { class: 'blok' + (kan ? '' : ' compleet-dicht'), 'data-blok': 'compleet' }, kan ? compleetKop : el('summary', null, el('b', null, 'Wanneer is een kozijn compleet? '), el('span', { class: 'zacht klein' }, 'kiest kantoor, alleen bekijken')),
       el('p', { class: 'zacht' }, kan ? 'Vink de velden aan die ingevuld moeten zijn. Niets ingevuld = rood, deels = oranje. Een groep (vet) telt alle maten van de tekening van die soort: de hoofdmaten boven, onder, links en rechts, de kettingmaten per vak bij een TS of TO, en de pijlhoogte van een boog. Deze keuze gaat mee in het projectbestand: de bouw neemt hem over bij het inlezen.'
         : 'Dit kiest kantoor. Het komt mee met het projectbestand van kantoor en wordt bij het inlezen overgenomen.'),
       el('h3', null, 'Ingemeten vanaf welke zijde'), el('p', { class: 'zacht klein' }, 'De maten van het kozijn kun je vanuit buiten en vanuit binnen invullen (schakelaar bovenaan het invulblad). Compleet is het als de aangevinkte maten op deze zijde(n) allemaal ingevuld zijn.'), zrk,
@@ -6669,7 +6960,7 @@
     breedteWekker = setTimeout(function () {
       var a = document.activeElement;
       if (S.dialoog || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !(paneel && a === paneel.inp))) return;
-      if (S.route && (S.route.naam === 'kozijn' || S.route.naam === 'overzicht')) render(true);
+      if (S.route && (S.route.naam === 'kozijn' || S.route.naam === 'overzicht' || telefoonBouw() !== document.body.classList.contains('tw-bouw'))) render(true);   // 1.2.1 (B5): ook als het scherm van telefoon naar pc wisselt (of andersom)
     }, 250);
   });
   window.__inmeten = { S: S, synchroniseer: synchroniseer, zicht: zicht, vrijVerwerk: vrijVerwerk, matenVan: matenVan, openMaat: openMaat, inlezen: inlezen, delen: delen };
