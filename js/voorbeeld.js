@@ -37,6 +37,32 @@
   function canvasBlob(c, type, q) {
     return new Promise(function (klaar, mis) { c.toBlob(function (b) { if (b) klaar(b); else mis(new Error('Tekenen lukt niet in deze browser.')); }, type, q); });
   }
+  // 0.8: het gebouwtje: de plattegrond is 1700 x 950 px = 9000 mm breed; de erker links steekt 110 px uit
+  var PLAT_MM = 9000 / 1700;
+  var ERKER = [[150, 450], [40, 520], [40, 780], [150, 850]];
+  /** De koppellijn van de linkerzijgevel: van noord (links, gezien van buiten) naar zuid, over de erker. */
+  var ZIJ_LIJN = [[150, 150]].concat(ERKER, [[150, 1100]]);
+  function zijLengte() { var L = 0; for (var i = 1; i < ZIJ_LIJN.length; i++) L += Math.hypot(ZIJ_LIJN[i][0] - ZIJ_LIJN[i - 1][0], ZIJ_LIJN[i][1] - ZIJ_LIJN[i - 1][1]) * PLAT_MM; return L; }
+  /** Een verzonnen zijgevel als uitslag (DXF in mm): de muur met de erker uitgeslagen, met de knikken als lijn, kozijnen in de erker en op de verdieping. */
+  function zijgevelDxf() {
+    var s = [], B = Math.round(zijLengte()), kn = [], c = 0;
+    for (var i = 1; i < ZIJ_LIJN.length - 1; i++) { c += Math.hypot(ZIJ_LIJN[i][0] - ZIJ_LIJN[i - 1][0], ZIJ_LIJN[i][1] - ZIJ_LIJN[i - 1][1]) * PLAT_MM; kn.push(Math.round(c)); }
+    ent(s, [0, 'SECTION', 2, 'HEADER', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC']);
+    ent(s, [0, 'SECTION', 2, 'ENTITIES']);
+    ent(s, [0, 'LWPOLYLINE', 8, 'GEVEL', 90, 4, 70, 1, 10, 0, 20, 0, 10, B, 20, 0, 10, B, 20, 6500, 10, 0, 20, 6500]);
+    lijn(s, 'MAAIVELD', -300, 0, B + 300, 0);
+    lijn(s, 'GEVEL', kn[0], 3300, B, 3300);
+    lijn(s, 'GEVEL', kn[0], 3000, kn[3], 3000);                                                   // dak van de erker
+    kn.forEach(function (x) { lijn(s, 'KNIK', x, 0, x, 3000); });                                  // de knikken van de erker
+    ZIJ_KOZ.forEach(function (r) { rh(s, 'KOZIJN', r[0], r[1], r[2], r[3]); });
+    ent(s, [0, 'TEXT', 8, 'TEKST', 10, 0, 20, -700, 40, 250, 1, 'ZIJGEVEL LINKS (uitslag) - verzonnen voorbeeld']);
+    ent(s, [0, 'ENDSEC', 0, 'EOF']);
+    return s.join('\r\n') + '\r\n';
+  }
+  // de kozijnen van de zijgevel in mm (x1, y1, x2, y2): Z1 links in de erker (schuin stuk), Z2 midden, Z3 rechts (schuin stuk), Z4 op de verdieping
+  var ZIJ_KOZ = [[1700, 900, 2170, 2400], [2500, 900, 3430, 2400], [3765, 900, 4235, 2400], [400, 3700, 1300, 4900]];
+  /** Van mm in de DXF naar de tekening (y omlaag, vanaf linksboven): de DXF loopt van x = -300 en tot y = 6500. */
+  function zijTek(x, y) { return [x + 300, 6500 - y]; }
   /** Een verzonnen plattegrond als PNG (zoals een scan of een plaatje). */
   function plattegrondPng() {
     var c = document.createElement('canvas'); c.width = 2000; c.height = 1300;
@@ -45,6 +71,10 @@
     g.strokeStyle = '#000'; g.lineWidth = 14;
     g.strokeRect(150, 150, 1700, 950);
     g.beginPath(); g.moveTo(900, 150); g.lineTo(900, 1100); g.moveTo(900, 650); g.lineTo(1850, 650); g.stroke();
+    // 0.8: een erker aan de linkerkant (drie schuine/rechte stukken), de muur daar open
+    g.fillStyle = '#fff'; g.fillRect(140, 457, 20, 386);
+    g.lineWidth = 14; g.beginPath(); ERKER.forEach(function (q, i) { if (i) g.lineTo(q[0], q[1]); else g.moveTo(q[0], q[1]); }); g.stroke();
+    [[34, 590, 12, 140]].forEach(function (r) { g.fillStyle = '#fff'; g.fillRect(r[0] - 4, r[1], r[2] + 8, r[3]); g.lineWidth = 3; g.strokeRect(r[0], r[1], r[2], r[3]); });
     [[330, 140, 360, 22], [1150, 140, 300, 22], [1840, 760, 22, 240], [450, 1090, 260, 22], [1300, 1090, 300, 22]].forEach(function (r) {
       g.fillStyle = '#fff'; g.fillRect(r[0], r[1] - 4, r[2], r[3] + 8);
       g.lineWidth = 3; g.strokeRect(r[0], r[1], r[2], r[3]);
@@ -139,6 +169,8 @@
         .then(function (j) { ka.push(j.id); return I.kozijnMaken(KAN, { tekening: tAchter, merk: 'A3', vorm: 'veelhoek', pts: [[500 * s, (595 - 450) * s], [730 * s, (595 - 410) * s], [730 * s, (595 - 340) * s], [500 * s, (595 - 340) * s]] }); })
         .then(function (j) { ka.push(j.id); });
     }).then(function () {
+      return koppel08(I, p1, tGevel, tPlat, tAchter);
+    }).then(function () {
       // de bouw meet in: K01 compleet, K02 en K03 deels, het boogkozijn deels, de rest nog niets
       var k1 = kz[0], k2 = kz[1], k3 = kz[2], to1 = 'vb-o-000001';
       return sync(BOUW, [V(k1, 'b_boven', '1012'), V(k1, 'b_midden', '1010'), V(k1, 'b_onder', '1014'), V(k1, 'h_links', '2318'), V(k1, 'h_midden', '2320'), V(k1, 'h_rechts', '2316'),
@@ -148,7 +180,7 @@
         { wid: 'vb-ond-0002', soort: 'onderdeel', kozijn: k1, oid: 'vb-o-000002', onderdeel: 'Ventilatierooster', positie: '2150', vanaf: 'onder', opm: 'in het bovenlicht' }])
         .then(function () {
           return sync(BOUW, [V(k1, 'k.bi.links.O.' + to1, '2050'), V(k1, 'k.bi.links.' + to1 + '.B', '268'), V(k1, 'k.bi.rechts.O.' + to1, '2049'), V(k1, 'k.bi.rechts.' + to1 + '.B', '267'),
-            V(k1, 'bu_b_boven', '1052'), V(k1, 'bu_b_onder', '1054'), V(k1, 'bu_h_links', '2338'), V(k1, 'bu_h_rechts', '2336'),
+            V(k1, 'bu_b_boven', '1052'), V(k1, 'bu_b_onder', '1054'), V(k1, 'bu_h_links', '2338'), V(k1, 'bu_h_rechts', '2336'), V(k1, 'bu_b_midden', '1051'), V(k1, 'bu_h_midden', '2339'),
             V(k1, 'k.bu.links.O.' + to1, '2060'), V(k1, 'k.bu.links.' + to1 + '.B', '278'), V(k1, 'k.bu.rechts.O.' + to1, '2059'), V(k1, 'k.bu.rechts.' + to1 + '.B', '277'),
             V(k1, 'o.vb-o-000002.h', '60')]);
         })
@@ -174,6 +206,25 @@
         })
         .then(function () { return sync(KAN, [V(kp1, 'materiaal', 'kunststof'), { wid: 'vb-opm-0003', soort: 'opmerking', kozijn: kp1, mid: 'vb-m-000003', tekst: 'Kantoor: klant wil hier een draaikiepraam.' }]); });
     }).then(function () { return keten06(I, p1, tGevel, kz, ka, kp3); }).then(function () { return p1; });
+  }
+  /** 0.8: het gebouwtje koppelen. De plattegrond krijgt een schaal (9000 mm breed), de zijgevel (uitslag met de erker) komt erbij.
+      Koppelnummer 1 = voorgevel (onderkant van de plattegrond), 2 = zijgevel links met de erker (knikken), 3 = achtergevel (bovenkant, zonder eigen schaal:
+      die krijgt zijn schaal uit de koppeling). Het nulpunt is het eerste punt van de eerste lijn: linksvoor. */
+  function koppel08(I, p1, tGevel, tPlat, tAchter) {
+    var tZij, s = ACHTER_S;
+    return I.tekeningInladen(KAN, p1, new Blob([zijgevelDxf()], { type: 'application/dxf' }), 'Zijgevel links.dxf').then(function (u) {
+      tZij = u.ids[0];
+      var keten = Promise.resolve();
+      ZIJ_KOZ.forEach(function (r, i) {
+        keten = keten.then(function () { var a = zijTek(r[0], r[3]), b = zijTek(r[2], r[1]); return I.kozijnMaken(KAN, { tekening: tZij, merk: 'Z' + (i + 1), vorm: 'rechthoek', pts: rhPts(a[0], a[1], b[0], b[1]) }); });
+      });
+      return keten;
+    }).then(function () { return I.tekeningSchaal(KAN, { id: tPlat, x: PLAT_MM, y: PLAT_MM }); })
+      .then(function () { return I.tekeningSchaal(KAN, { id: tZij, x: 1, y: 1 }); })
+      .then(function () { return I.koppelOpslaan(KAN, { id: tPlat, lijnen: [{ nr: '1', punten: [[150, 1100], [1850, 1100]] }, { nr: '2', punten: ZIJ_LIJN }, { nr: '3', punten: [[1850, 150], [150, 150]] }] }); })
+      .then(function () { return I.koppelOpslaan(KAN, { id: tGevel, nr: '1', lijnen: [{ nr: '1', p1: [500, 9000], p2: [9500, 9000], hoogte: 0 }] }); })
+      .then(function () { var a = zijTek(0, 0), b = zijTek(Math.round(zijLengte()), 0); return I.koppelOpslaan(KAN, { id: tZij, nr: '2', lijnen: [{ nr: '2', p1: a, p2: b, hoogte: 0 }] }); })
+      .then(function () { return I.koppelOpslaan(KAN, { id: tAchter, nr: '3', lijnen: [{ nr: '3', p1: [60 * s, (595 - 80) * s], p2: [780 * s, (595 - 80) * s], hoogte: 0 }] }); });
   }
   /** 0.6 (wens 16-18): kantoor schaalt de voorgevel, bereidt de achtergevel voor en geeft vrij; daarna meet de bouw in met een paar afwijkingen:
       A1 een TS erbij en een andere vulling, A2 een sprong in de onderzijde (Stretch deel), A3 vervalt, een nieuw kozijn op de voorgevel,
@@ -214,5 +265,5 @@
     });
   }
 
-  window.Voorbeeld = { laad: laad, gevelDxf: gevelDxf };
+  window.Voorbeeld = { laad: laad, gevelDxf: gevelDxf, zijgevelDxf: zijgevelDxf };
 })();

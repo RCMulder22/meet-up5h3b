@@ -11,11 +11,12 @@
   function H(s, l) { return { sleutel: s, label: l, groep: 'Kozijnhout', soort: 'hout', kort: l }; }   // wens 21: dikte x breedte, bv. 67x114
   function Als(v, veld, is, niet) { v.alsVeld = veld; v.alsIs = is || ''; v.alsNiet = niet || ''; return v; }
   var VELDEN = [
-    G('b_boven', 'Breedte boven binnen sponning', BI, 'B boven'), G('b_midden', 'Breedte midden', BI, 'B midden'), G('b_onder', 'Breedte onder binnen sponning', BI, 'B onder'),
-    G('h_links', 'Hoogte links binnen sponning', BI, 'H links'), G('h_midden', 'Hoogte midden', BI, 'H midden'), G('h_rechts', 'Hoogte rechts binnen sponning', BI, 'H rechts'),
+    G('b_boven', 'Breedte boven binnen sponning', BI, 'B boven'), G('b_midden', 'Breedte midden binnen sponning', BI, 'B midden'), G('b_onder', 'Breedte onder binnen sponning', BI, 'B onder'),
+    G('h_links', 'Hoogte links binnen sponning', BI, 'H links'), G('h_midden', 'Hoogte midden binnen sponning', BI, 'H midden'), G('h_rechts', 'Hoogte rechts binnen sponning', BI, 'H rechts'),
     G('diag_1', 'Diagonaal linksonder - rechtsboven', BI, 'Diag 1'), G('diag_2', 'Diagonaal linksboven - rechtsonder', BI, 'Diag 2'),
     G('bu_b_boven', 'Breedte boven buiten sponning', BU, 'Bu B boven'), G('bu_b_onder', 'Breedte onder buiten sponning', BU, 'Bu B onder'),
     G('bu_h_links', 'Hoogte links buiten sponning', BU, 'Bu H links'), G('bu_h_rechts', 'Hoogte rechts buiten sponning', BU, 'Bu H rechts'),
+    G('bu_b_midden', 'Breedte midden buiten sponning', BU, 'Bu B midden'), G('bu_h_midden', 'Hoogte midden buiten sponning', BU, 'Bu H midden'),   // 0.8 wens 26: drie maten per richting, ook buiten sponning
     K('materiaal', 'Materiaal', 'Bestaand kozijn', ['hout', 'kunststof', 'aluminium', 'staal', 'anders']),
     G('profiel_b', 'Profiel breedte', 'Bestaand kozijn', 'Profiel b'), G('profiel_d', 'Profiel diepte', 'Bestaand kozijn', 'Profiel d'),
     G('sponning', 'Sponningdiepte', 'Bestaand kozijn', 'Sponning'), G('aanslag', 'Aanslagdiepte', 'Bestaand kozijn', 'Aanslag'),
@@ -49,7 +50,9 @@
   var RE_OND = /^o\.([A-Za-z0-9_\-]{6,64})\.(pijl|bu_pijl|h|b|d1|d2|rs[1-9]|rl[1-9])$/;   // 0.5: d1, d2 = de twee diagonalen van een kruismaat; 0.7: rs1.., rl1.. = de plek van een staande / liggende roede in zijn vak
   // 0.5 (wens 15): de hoogte van een sprong in de omtrek (na Stretch deel), op de plek van een TS (onder/boven) of TO (links/rechts)
   var RE_SPRONG = /^s\.(bi|bu)\.(boven|onder|links|rechts)\.([A-Za-z0-9_\-]{1,64})$/;
-  var LENGTE = { x: ['b_boven', 'b_onder', 'b_midden', 'bu_b_boven', 'bu_b_onder'], y: ['h_links', 'h_rechts', 'h_midden', 'bu_h_links', 'bu_h_rechts'] };
+  var LENGTE = { x: ['b_boven', 'b_onder', 'b_midden', 'bu_b_boven', 'bu_b_onder', 'bu_b_midden'], y: ['h_links', 'h_rechts', 'h_midden', 'bu_h_links', 'bu_h_rechts', 'bu_h_midden'] };
+  /** 0.8 wens 26: de middenmaten per set (breedte midden, hoogte midden); altijd verplicht in de groep van hun set. */
+  function middenSleutels(set) { var p = set === 'bi' ? '' : 'bu_'; return [p + 'b_midden', p + 'h_midden']; }
 
   function waarde(k, s) { var v = k.velden[s]; return v && v.w ? String(v.w) : ''; }
   function heel(s) { s = String(s === null || s === undefined ? '' : s); return /^\d+$/.test(s) ? parseInt(s, 10) : null; }
@@ -207,6 +210,7 @@
       var l = g[set === 'bi' ? '@binnen' : '@buiten'];
       ZIJDEN.forEach(function (z) { l.push.apply(l, kettingSleutels(set, z, zg[z])); l.push(totaalSleutel(set, z)); sp[z].forEach(function (t) { l.push('s.' + set + '.' + z + '.' + t); }); });
       k.onderdelen.forEach(function (o) { if (o.soort === 'Ronding/boog') l.push('o.' + o.id + (set === 'bi' ? '.pijl' : '.bu_pijl')); });
+      l.push.apply(l, middenSleutels(set));   // 0.8 wens 26
     });
     k.onderdelen.forEach(function (o) { if (o.soort === 'Ventilatierooster') g['@rooster'].push('o.' + o.id + '.h'); });
     GROEPEN.forEach(function (x) { g[x].forEach(function (s) { actief[s] = true; }); });
@@ -304,8 +308,10 @@
     var r = { kleinsteB: kleinste(['b_boven', 'b_midden', 'b_onder']), kleinsteH: kleinste(['h_links', 'h_midden', 'h_rechts']), diagVerschil: verschil('diag_1', 'diag_2'), sets: {} };
     MSETS.forEach(function (set) {
       var p = set === 'bi' ? '' : 'bu_';
-      r.sets[set] = { kleinsteB: set === 'bi' ? r.kleinsteB : kleinste(['bu_b_boven', 'bu_b_onder']), kleinsteH: set === 'bi' ? r.kleinsteH : kleinste(['bu_h_links', 'bu_h_rechts']),
-        verschilLR: verschil(p + 'h_links', p + 'h_rechts'), verschilBO: verschil(p + 'b_boven', p + 'b_onder') };
+      function spreiding(l) { var w = getallen(l); return w.length >= 2 ? Math.max.apply(null, w) - Math.min.apply(null, w) : ''; }   // 0.8 wens 26: het grootste verschil tussen de drie
+      r.sets[set] = { kleinsteB: set === 'bi' ? r.kleinsteB : kleinste(['bu_b_boven', 'bu_b_midden', 'bu_b_onder']), kleinsteH: set === 'bi' ? r.kleinsteH : kleinste(['bu_h_links', 'bu_h_midden', 'bu_h_rechts']),
+        verschilLR: verschil(p + 'h_links', p + 'h_rechts'), verschilBO: verschil(p + 'b_boven', p + 'b_onder'),
+        verschilB3: spreiding([p + 'b_boven', p + 'b_midden', p + 'b_onder']), verschilH3: spreiding([p + 'h_links', p + 'h_midden', p + 'h_rechts']) };
     });
     r.ketting = kettingControle(k, k.maten || matenVan(k));
     return r;
@@ -349,7 +355,7 @@
   window.Maten = {
     VELDEN: VELDEN, FOTO: FOTO, GROEPEN: GROEPEN, GROEPLABEL: GROEPLABEL, GROEPKORT: GROEPKORT, STANDAARD_COMPLEET: STANDAARD_COMPLEET, STANDAARD_COMPLEET_01: STANDAARD_COMPLEET_01,
     ONDERDEEL_SOORTEN: ONDERDEEL_SOORTEN, ALLE_ONDERDELEN: ALLE_ONDERDELEN, VANAF: VANAF, zijdeGrenzen: zijdeGrenzen, FOTO_SOORTEN: FOTO_SOORTEN,
-    MSETS: MSETS, ZIJDEN: ZIJDEN, ZIJDE_BINNEN: 'vb.', SETNAAM: SETNAAM, TOLERANTIE: TOLERANTIE, RE_KETTING: RE_KETTING, RE_OND: RE_OND, RE_SPRONG: RE_SPRONG,
+    MSETS: MSETS, ZIJDEN: ZIJDEN, ZIJDE_BINNEN: 'vb.', middenSleutels: middenSleutels, SETNAAM: SETNAAM, TOLERANTIE: TOLERANTIE, RE_KETTING: RE_KETTING, RE_OND: RE_OND, RE_SPRONG: RE_SPRONG,
     isZijdeMaat: isZijdeMaat, opZijde: opZijde, zijdeVelden: zijdeVelden, heeftZijde: heeftZijde, ZIJDEREGELS: ZIJDEREGELS, zetZijdeRegel: zetZijdeRegel,
     zijdeRegel: function () { return zijdeRegel; }, ontbreektZijde: ontbreektZijde, zijdeStatus: zijdeStatus, zijdeTekst: zijdeTekst, sprongen: sprongen,
     waarde: waarde, heel: heel, totaalSleutel: totaalSleutel, isDyn: isDyn, isGroep: isGroep, groepKort: groepKort, dynDef: dynDef, zoek: zoek, controleer: controleer,

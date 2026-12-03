@@ -13,8 +13,21 @@
   var M = window.Maten;
   var BOOG_STAP = 24, ELLIPS_STAP = 72, EPS = 1e-6;
 
-  var VULLINGEN = ['Vast glas', 'Draaiend links', 'Draaiend rechts', 'Draai-kiep links', 'Draai-kiep rechts', 'Valraam', 'Klepraam', 'Deur links', 'Deur rechts', 'Schuifdeel', 'Paneel'];
-  var VULKORT = { 'Vast glas': 'vast', 'Draaiend links': 'draai L', 'Draaiend rechts': 'draai R', 'Draai-kiep links': 'dk L', 'Draai-kiep rechts': 'dk R', 'Valraam': 'val', 'Klepraam': 'klep', 'Deur links': 'deur L', 'Deur rechts': 'deur R', 'Schuifdeel': 'schuif', 'Paneel': 'paneel' };
+  var VULLINGEN = ['Vast glas', 'Draaiend links', 'Draaiend rechts', 'Draai-kiep links', 'Draai-kiep rechts', 'Valraam', 'Klepraam', 'Deur links', 'Deur rechts', 'Schuifdeel', 'Paneel',
+    // 0.8 wens 27: dubbel raam (stolp: twee vleugels zonder vaste stijl ertussen; links/rechts = de loopvleugel) en dubbele deur (links/rechts = de loopdeur)
+    'Stolp draai links', 'Stolp draai rechts', 'Stolp draai-kiep links', 'Stolp draai-kiep rechts', 'Dubbele deur links', 'Dubbele deur rechts', 'Schuifpui'];
+  var VULKORT = { 'Vast glas': 'vast', 'Draaiend links': 'draai L', 'Draaiend rechts': 'draai R', 'Draai-kiep links': 'dk L', 'Draai-kiep rechts': 'dk R', 'Valraam': 'kiep', 'Klepraam': 'klep', 'Deur links': 'deur L', 'Deur rechts': 'deur R', 'Schuifdeel': 'schuifdeur', 'Paneel': 'paneel',
+    'Stolp draai links': 'stolp L', 'Stolp draai rechts': 'stolp R', 'Stolp draai-kiep links': 'stolp dk L', 'Stolp draai-kiep rechts': 'stolp dk R', 'Dubbele deur links': 'dubb. deur L', 'Dubbele deur rechts': 'dubb. deur R', 'Schuifpui': 'schuifpui' };
+  /** 0.8 wens 27: het venster Vakvulling in categorieen, onder elkaar. [opgeslagen naam, naam in het venster]. De oude namen blijven de opslag (zelfde vulling als voorheen). */
+  var VULGROEPEN = [
+    { naam: 'Vast', items: [['Vast glas', 'glasvak (vast glas)'], ['Paneel', 'paneel'], ['Geen', 'geen invoer (weghalen)']] },
+    { naam: 'Enkel raam', items: [['Valraam', 'kiep'], ['Klepraam', 'klep'], ['Draai-kiep links', 'draaikiep L'], ['Draai-kiep rechts', 'draaikiep R'], ['Draaiend links', 'draai L'], ['Draaiend rechts', 'draai R']] },
+    { naam: 'Dubbel raam', items: [['Stolp draai links', 'stolp draai, loopvleugel L'], ['Stolp draai rechts', 'stolp draai, loopvleugel R'], ['Stolp draai-kiep links', 'stolp draaikiep, loopvleugel L'], ['Stolp draai-kiep rechts', 'stolp draaikiep, loopvleugel R']] },
+    { naam: 'Enkele deur', items: [['Deur links', 'deur L'], ['Deur rechts', 'deur R'], ['Schuifdeel', 'schuifdeur']] },
+    { naam: 'Dubbele deur', items: [['Dubbele deur links', 'dubbele deur, loopdeur L'], ['Dubbele deur rechts', 'dubbele deur, loopdeur R'], ['Schuifpui', 'schuifpui']] }
+  ];
+  /** De categorie van een vulling (Vast, Enkel raam, ...), of ''. */
+  function vulGroep(s) { var g = VULGROEPEN.filter(function (x) { return x.items.some(function (i) { return i[0] === s; }); })[0]; return g ? g.naam : ''; }
 
   function kader(pts) {
     var r = [Infinity, Infinity, -Infinity, -Infinity];
@@ -153,11 +166,33 @@
   function rompVak(r) { return { x1: r[0], x2: r[2], yt: r[1], yb: r[3] }; }
   function xVan(R, f) { return R.x1 + f * (R.x2 - R.x1); }
   function yVan(R, f) { return R.yb - f * (R.yb - R.yt); }
+  /** 0.8 wens 28: de hoeken van een sprong in de omtrek (een liggende en een staande rand komen samen, niet op de romp): de x-en (as 'x', voor een TS) of y-en (as 'y', voor een TO). */
+  function hoekPlekken(poly, R, as) {
+    var n = poly.length, r = [], w = Math.abs(R.x2 - R.x1) || 1, h = Math.abs(R.yb - R.yt) || 1;
+    if (n < 5 || n > 120) return r;   // een rechthoek heeft geen sprong; een boog of rond kozijn (veel punten) ook niet
+    for (var i = 0; i < n; i++) {
+      var a = poly[(i + n - 1) % n], p = poly[i], b = poly[(i + 1) % n];
+      var e1 = Math.abs(a[0] - p[0]) < w * 1e-6 ? 'v' : Math.abs(a[1] - p[1]) < h * 1e-6 ? 'h' : '', e2 = Math.abs(b[0] - p[0]) < w * 1e-6 ? 'v' : Math.abs(b[1] - p[1]) < h * 1e-6 ? 'h' : '';
+      if (!e1 || !e2 || e1 === e2) continue;
+      if (as === 'x' && p[0] > R.x1 + w * 0.01 && p[0] < R.x2 - w * 0.01) r.push(p[0]);
+      if (as === 'y' && p[1] > R.yt + h * 0.01 && p[1] < R.yb - h * 0.01) r.push(p[1]);
+    }
+    return r;
+  }
+  /** 0.8 wens 28: springen op een hoek van de omtrek: de plek f (0..1 van de romp) van de dichtstbijzijnde hoek binnen tol (ook 0..1), of null. Gaat voor 1/2, 1/3, 1/4. */
+  function hoekSnap(poly, R, soort, f, tol) {
+    var l = hoekPlekken(poly, R, soort === 'TS' ? 'x' : 'y'), beste = null, bd = tol === undefined ? 0.025 : tol;
+    l.forEach(function (w) { var fw = soort === 'TS' ? (w - R.x1) / (R.x2 - R.x1) : (R.yb - w) / (R.yb - R.yt), d = Math.abs(fw - f); if (d < bd) { bd = d; beste = fw; } });
+    return beste;
+  }
+  /** Een TS/TO die (op de afronding van f na) op een hoek van een sprong staat: precies op de hoek, zodat hij doorloopt tot de echte omtrek. */
+  function opHoek(l, w, maat) { for (var i = 0; i < l.length; i++) if (Math.abs(l[i] - w) < maat * 2e-4) return l[i]; return w; }
   /** De lijnstukken van alle TS en TO. gx, gy = de grenzen (maten.js grenzenMet, met f), poly = de omtrek, R = de romp, allemaal in dezelfde coordinaten. */
   function lijnen(poly, R, gx, gy) {
     var ts = gx.slice(1, -1), to = gy.slice(1, -1), xs = {}, ys = {}, r = [];
-    ts.forEach(function (g) { xs[g.tok] = xVan(R, g.f); });
-    to.forEach(function (g) { ys[g.tok] = yVan(R, g.f); });
+    var hx = hoekPlekken(poly, R, 'x'), hy = hoekPlekken(poly, R, 'y');
+    ts.forEach(function (g) { xs[g.tok] = opHoek(hx, xVan(R, g.f), Math.abs(R.x2 - R.x1)); });
+    to.forEach(function (g) { ys[g.tok] = opHoek(hy, yVan(R, g.f), Math.abs(R.yb - R.yt)); });
     ts.forEach(function (g) {
       var x = xs[g.tok], s = snijV(poly, x) || [R.yt, R.yb], ya = s[1], yb = s[0], o = g.o || {};
       if (o.begin && ys[o.begin] !== undefined && ys[o.begin] > s[0] && ys[o.begin] < s[1]) ya = ys[o.begin];
@@ -178,8 +213,9 @@
   function vakken(poly, segs) {
     var K = kader(poly), tol = Math.max(K[2] - K[0], K[3] - K[1]) * 1e-4;
     function uniek(l) { l.sort(function (a, b) { return a - b; }); return l.filter(function (x, i) { return !i || x - l[i - 1] > tol; }); }
-    var xs = uniek([K[0], K[2]].concat(segs.filter(function (s) { return s.soort === 'TS'; }).map(function (s) { return s.x1; })));
-    var ys = uniek([K[1], K[3]].concat(segs.filter(function (s) { return s.soort === 'TO'; }).map(function (s) { return s.y1; })));
+    var RK = rompVak(K);   // 0.8 wens 28: ook op de hoeken van een sprong knippen, zodat elk vak zijn eigen onderkant (bovenkant, zijkant) krijgt
+    var xs = uniek([K[0], K[2]].concat(segs.filter(function (s) { return s.soort === 'TS'; }).map(function (s) { return s.x1; }), hoekPlekken(poly, RK, 'x')));
+    var ys = uniek([K[1], K[3]].concat(segs.filter(function (s) { return s.soort === 'TO'; }).map(function (s) { return s.y1; }), hoekPlekken(poly, RK, 'y')));
     var nx = xs.length - 1, ny = ys.length - 1, ouder = [], cel = [], i, j;
     function zoek(a) { while (ouder[a] !== a) { ouder[a] = ouder[ouder[a]]; a = ouder[a]; } return a; }
     function samen(a, b) { a = zoek(a); b = zoek(b); if (a !== b) ouder[b] = a; }
@@ -231,9 +267,13 @@
   function nieuweLijn(poly, R, segs, p1, p2) {
     var liggend = Math.abs(p2[0] - p1[0]) >= Math.abs(p2[1] - p1[1]), soort = liggend ? 'TO' : 'TS';
     var f = liggend ? (R.yb - (p1[1] + p2[1]) / 2) / (R.yb - R.yt) : ((p1[0] + p2[0]) / 2 - R.x1) / (R.x2 - R.x1);
-    [0.5, 1 / 3, 2 / 3, 0.25, 0.75].some(function (m) { if (Math.abs(f - m) < 0.015) { f = m; return true; } return false; });
+    var fh = hoekSnap(poly, R, soort, f);   // 0.8 wens 28: eerst op een hoek van de omtrek, dan pas 1/2, 1/3, 1/4
+    if (fh !== null) f = fh;
+    else [0.5, 1 / 3, 2 / 3, 0.25, 0.75].some(function (m) { if (Math.abs(f - m) < 0.015) { f = m; return true; } return false; });
     f = Math.max(0.03, Math.min(0.97, f));
-    var plek = liggend ? yVan(R, f) : xVan(R, f), s = liggend ? snijU(poly, plek) : snijV(poly, plek);
+    var plek = liggend ? yVan(R, f) : xVan(R, f);
+    plek = opHoek(hoekPlekken(poly, R, liggend ? 'y' : 'x'), plek, liggend ? Math.abs(R.yb - R.yt) : Math.abs(R.x2 - R.x1));
+    var s = liggend ? snijU(poly, plek) : snijV(poly, plek);
     if (!s) return null;
     var stops = [{ w: s[0], tok: '' }, { w: s[1], tok: '' }];
     segs.forEach(function (g) {
@@ -266,7 +306,17 @@
     if (soort === 'Klepraam') l.push(boven);
     if (soort === 'Schuifdeel') { var a = Math.min(w, h) * 0.12; l.push([[x1 + w * .15, ym], [x2 - w * .15, ym]], [[x2 - w * .15 - a, ym - a], [x2 - w * .15, ym], [x2 - w * .15 - a, ym + a]]); }
     if (soort === 'Paneel') for (var i = 1; i < 6; i++) { var t = i / 6; l.push([[x1 + (x2 - x1) * t, y1], [x1, y1 + (y2 - y1) * t]], [[x2 - (x2 - x1) * (1 - t), y2], [x2, y1 + (y2 - y1) * t]]); }
-    return { lijnen: l, tekst: VULKORT[soort] || soort, deur: /^Deur/.test(soort) };
+    // 0.8 wens 27: twee vleugels (stolp) of twee deuren naast elkaar: elk zijn teken naar zijn scharnierkant (buitenkant); de loopvleugel krijgt een kruk bij het midden
+    var dubbel = /^(Stolp|Dubbele deur)/.test(soort), lr = /links$/.test(soort) ? 'L' : 'R';
+    if (dubbel) {
+      var hl = [[xm - w * 0.02, y1], [x1, ym], [xm - w * 0.02, y2]], hr = [[xm + w * 0.02, y1], [x2, ym], [xm + w * 0.02, y2]];
+      l.push([[xm, y1 - h * m * 0.5], [xm, y2 + h * m * 0.5]], hl, hr);
+      var kx = lr === 'L' ? xm - w * 0.05 : xm + w * 0.05, kh = h * 0.07;
+      l.push([[kx, ym - kh], [kx, ym + kh]]);
+      if (/draai-kiep/.test(soort)) l.push(lr === 'L' ? [[x1, y1], [(x1 + xm) / 2, y2], [xm - w * 0.02, y1]] : [[xm + w * 0.02, y1], [(xm + x2) / 2, y2], [x2, y1]]);
+    }
+    if (soort === 'Schuifpui') { var a2 = Math.min(w, h) * 0.1, xa = x1 + w * 0.08, xb = xm - w * 0.04; l.push([[xm, y1 - h * m * 0.5], [xm, y2 + h * m * 0.5]], [[xa, ym], [xb, ym]], [[xb - a2, ym - a2], [xb, ym], [xb - a2, ym + a2]]); }
+    return { lijnen: l, tekst: VULKORT[soort] || soort, deur: /^(Deur|Dubbele deur|Schuifpui)/.test(soort) };
   }
 
   // ------------------------------------------------------------------ alles van een kozijn in een keer, in de coordinaten van de tekening (of genormaliseerd)
@@ -629,7 +679,7 @@
     spiegelNaam: spiegelNaam, spiegelGeo: spiegelGeo, spiegelOnderdeel: spiegelOnderdeel, spiegelKozijn: spiegelKozijn, zijde: zijde,
     buitenNormaal: buitenNormaal, randRichting: randRichting, opschonen: opschonen, stretchGeheel: stretchGeheel, stretchDeel: stretchDeel, randStukken: randStukken, snap: snap,
     herrekenPlekken: herrekenPlekken, aanzichtVan: aanzichtVan, controleerAanzicht: controleerAanzicht, kruismaten: kruismaten,
-    VULLINGEN: VULLINGEN, VULKORT: VULKORT,
+    VULLINGEN: VULLINGEN, VULKORT: VULKORT, VULGROEPEN: VULGROEPEN, vulGroep: vulGroep, hoekPlekken: hoekPlekken, hoekSnap: hoekSnap,
     kader: kader, inVeelhoek: inVeelhoek, snijV: snijV, snijU: snijU, isRechthoek: isRechthoek, normaal: normaal,
     boogPunten: boogPunten, omtrek: omtrek, vormNaam: vormNaam, romp: romp, rompVak: rompVak, geoVan: geoVan, bovenBoog: bovenBoog, verschuif: verschuif, controleerGeo: controleerGeo,
     xVan: xVan, yVan: yVan, lijnen: lijnen, vakken: vakken, vakBij: vakBij, nieuweLijn: nieuweLijn, vulTeken: vulTeken, indeling: indeling, rompPlek: rompPlek,

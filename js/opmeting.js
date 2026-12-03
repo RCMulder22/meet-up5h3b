@@ -15,7 +15,7 @@
   var VORMVELDEN = ['soort', 'f', 'begin', 'eind', 'vx', 'vy', 'vulling', 'boogsoort', 'staand', 'liggend', 'roedesoort', 'plek'];
   var VOORVELDEN = VORMVELDEN.concat(['breedte', 'diepte', 'dieptemaat', 'dieptevanaf', 'hout', 'positie', 'vanaf']);
   function soortenVan(vo) { return vo && vo.met07 ? VORMSOORTEN : VORMSOORTEN_06; }
-  var EXPORT_VERSIE = 1;                                                              // "opmeting": 1 in het exportbestand
+  var EXPORT_VERSIE = 2;                                                              // "opmeting": 2 in het exportbestand (0.8: met het blok model en plek3d; 1 = zonder)
   var STANDAARD_MM = 50;                                                              // afwijking van de maat uit de schaal: melden vanaf 50 mm
 
   function kloon(x) { return x === undefined ? undefined : JSON.parse(JSON.stringify(x)); }
@@ -65,6 +65,7 @@
       VOORVELDEN.forEach(function (v) { var w2 = o[v]; y[v] = leeg(w2) ? null : typeof w2 === 'number' ? (isFinite(w2) ? w2 : null) : String(w2).substring(0, 64); });
       return y;
     });
+    if (x.kp !== undefined) r.kp = x.kp === null || x.kp === '' ? null : String(x.kp).substring(0, 12);   // 0.8: het koppelnummer bij het vrijgeven (na de onderdelen, zoals zetVoor)
     return r;
   }
   /** Bij het delen: welke 'voor' blijft staan. De nieuwste (volgnummer: de tijd in microseconden, altijd oplopend; daarna id) wint; nooit een botsing. */
@@ -288,6 +289,7 @@
     opt = opt || {};
     var tk = {}; z.tekeningen.forEach(function (t) { tk[t.id] = t; });
     var p = z.project, mm = Number(opt.mm) > 0 ? Number(opt.mm) : STANDAARD_MM;
+    var KP = window.Koppel, kres = KP ? KP.bereken(z) : null;   // 0.8: het xyz-model uit de koppelingen (of geen)
     var kozijnen = z.kozijnen.slice().sort(function (a, b) { return M.merkVolgorde(a.merk, b.merk); }).map(function (k) {
       var t = tk[k.tekening] || {}, s = t.schaal, g = V.geoVan(k), K = V.romp(g), I = V.indeling(k), m = gemeten(k), plat = t.gebruik === 'plattegrond';
       var w = K[2] - K[0] || 1, h = K[3] - K[1] || 1, ky = V.ky(t);
@@ -310,7 +312,7 @@
       });
       var KV = k.muur ? [0, 0, 1, 1] : K, wv = KV[2] - KV[0] || 1, hv = KV[3] - KV[1] || 1;   // 0.7: een kozijn uit een plattegrond langs een muur: de vakken van het aanzicht
       var vakken = I.vakken.map(function (v, i) {
-        return { nr: i + 1, vulling: v.vulling ? v.vulling.vulling : null, kader_verhouding: [(v.kader[0] - KV[0]) / wv, (KV[3] - v.kader[3]) / hv, (v.kader[2] - KV[0]) / wv, (KV[3] - v.kader[1]) / hv].map(function (x) { return Math.round(x * 10000) / 10000; }) };
+        return { nr: i + 1, vulling: v.vulling ? v.vulling.vulling : null, vulling_groep: v.vulling ? V.vulGroep(v.vulling.vulling) || null : null, kader_verhouding: [(v.kader[0] - KV[0]) / wv, (KV[3] - v.kader[3]) / hv, (v.kader[2] - KV[0]) / wv, (KV[3] - v.kader[1]) / hv].map(function (x) { return Math.round(x * 10000) / 10000; }) };
       });
       // 0.7 wens 13: de roeden per vak, met de verdeling (gelijk, of de ingevulde maat per zijde)
       var roeden = V.roedenVan(k, I).map(function (x) {
@@ -349,12 +351,16 @@
         plattegrond: plat ? platInfo(k, t) : null,
         vorm: vorm, maten: zijdeMaten(k), tussenstijlen_en_dorpels: tussen, vakken: vakken, bogen: bogen, roeden: roeden, roosters: roosters, kozijnhout: hout, kruismaten: km,
         opmerkingen: k.opmerkingen.map(function (o) { return o.tekst; }), fotos: k.fotos.filter(function (f) { return f.bestand; }).map(function (f) { return { bestand: f.bestand, soort: f.soort || '', notitie: f.notitie || '' }; }),
-        afwijkingen: afwijkingen(k, t, mm).map(function (a) { return a.tekst; })
+        afwijkingen: afwijkingen(k, t, mm).map(function (a) { return a.tekst; }),
+        // 0.8: het koppelnummer (de koppellijn van zijn gevel) en de plek in 3D (null zonder koppeling)
+        koppel: KP && !plat ? KP.nrVanKozijn(k, t) : null, plek3d: KP ? KP.plekExport(kres, k.id) : null
       };
     });
-    return {
+    var blok = KP ? KP.exportBlok(kres) : null;
+    var uit = {
       opmeting: EXPORT_VERSIE, soort: 'inmeten-opmeting', app: opt.versie || '', gemaakt: opt.gemaakt || '', van: opt.van || '',
-      uitleg: 'Maten in mm. Plek vanaf het nulpunt linksonder van de tekening (alleen bij een geschaalde tekening). De omtrek loopt vanaf linksonder van het kozijn, y omhoog; eenheid mm als breedte en hoogte gemeten zijn, anders in verhouding.',
+      uitleg: 'Maten in mm. Plek vanaf het nulpunt linksonder van de tekening (alleen bij een geschaalde tekening). De omtrek loopt vanaf linksonder van het kozijn, y omhoog; eenheid mm als breedte en hoogte gemeten zijn, anders in verhouding.' +
+        ' Blok model (alleen als gevels en plattegrond gekoppeld zijn): x naar rechts, y diep, z omhoog, mm, vanaf het nulpunt; per kozijn plek3d.',
       project: { werknummer: p.werknummer, adres: p.adres, omschrijving: p.omschrijving || '', fase: p.fase || 'voorbereiding', vrijgegeven: p.vrijgegeven || null, ingemeten: p.ingemeten || null },
       instellingen: { afwijking_mm: mm, zijde_compleet: opt.zijdeRegel || 'een' },
       tekeningen: z.tekeningen.map(function (t) { return { id: t.id, naam: t.naam, gebruik: t.gebruik === 'plattegrond' ? 'plattegrond' : 'gevel', schaal_mm_per_eenheid: t.schaal ? { x: t.schaal.x, y: t.schaal.y } : null, breedte_mm: t.schaal ? Math.round(t.w * t.schaal.x) : null, hoogte_mm: t.schaal ? Math.round(t.h * t.schaal.y) : null }; }),
@@ -362,6 +368,12 @@
         vervalt: kozijnen.filter(function (x) { return x.status === 'vervalt'; }).length, met_afwijking: kozijnen.filter(function (x) { return x.afwijkingen.length; }).length },
       kozijnen: kozijnen
     };
+    if (blok) {   // het model voor de kozijnen (een lezer zonder 'model' heeft gewoon geen 3D)
+      var r = {};
+      Object.keys(uit).forEach(function (x) { if (x === 'kozijnen') r.model = blok; r[x] = uit[x]; });
+      uit = r;
+    }
+    return uit;
   }
   function cel(s) {
     s = String(s === null || s === undefined ? '' : s);
@@ -373,7 +385,8 @@
   function exportCsv(o) {
     var vaste = M.VELDEN.filter(function (v) { return v.groep !== 'Kozijnhout'; });
     var kop = ['Werknummer', 'Tekening', 'Soort tekening', 'Merk', 'Status', 'Ingemeten buiten', 'Ingemeten binnen', 'X (mm)', 'Y (mm)', 'Breedte gemeten (mm)', 'Hoogte gemeten (mm)', 'Vorm', 'TS/TO', 'Vakken en vulling', 'Kozijnhout', 'Kruismaten', 'Roeden', 'Roosters', 'Afwijkingen', 'Opmerkingen', "Foto's"]
-      .concat(vaste.map(function (v) { return v.label + (v.soort === 'getal' ? ' (mm)' : ''); }), vaste.filter(function (v) { return M.isZijdeMaat(v.sleutel); }).map(function (v) { return v.label + ' vanuit binnen (mm)'; }));
+      .concat(vaste.map(function (v) { return v.label + (v.soort === 'getal' ? ' (mm)' : ''); }), vaste.filter(function (v) { return M.isZijdeMaat(v.sleutel); }).map(function (v) { return v.label + ' vanuit binnen (mm)'; }),
+        ['Koppelnummer', 'x linksonder 3D (mm)', 'y linksonder 3D (mm)', 'z linksonder 3D (mm)']);   // 0.8
     var r = [kop.map(cel).join(';')];
     o.kozijnen.forEach(function (k) {
       function w(l, s) { var x = l.filter(function (y) { return y.sleutel === s; })[0]; return x ? x.waarde : ''; }
@@ -388,6 +401,8 @@
         k.afwijkingen.join(' | '), k.opmerkingen.join(' | ').replace(/\n/g, ' '), k.fotos.length];
       vaste.forEach(function (v) { rij.push(w(M.isZijdeMaat(v.sleutel) ? k.maten.buiten : k.maten.kozijn, v.sleutel)); });
       vaste.filter(function (v) { return M.isZijdeMaat(v.sleutel); }).forEach(function (v) { rij.push(w(k.maten.binnen, v.sleutel)); });
+      var p3 = k.plek3d;
+      rij.push(k.koppel || (p3 && p3.koppel) || '', p3 ? p3.linksonder[0] : '', p3 ? p3.linksonder[1] : '', p3 ? p3.linksonder[2] : '');
       r.push(rij.map(cel).join(';'));
     });
     return '﻿' + r.join('\r\n') + '\r\n';

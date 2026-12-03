@@ -4,8 +4,9 @@
    Een botsing wordt gemeld, nooit stil overschreven. De maatregels staan in maten.js. */
 'use strict';
 (function () {
-  var VERSIE = '0.7';
-  var V = window.Vorm, O = window.Opmeting;
+  var VERSIE = '0.8';
+  var V = window.Vorm, O = window.Opmeting, KP = window.Koppel;
+  var KP_KLEUR = '#7b3fa0';   // 0.8: koppellijnen
   var ONDEXTRA = ['f', 'begin', 'eind', 'vx', 'vy', 'vulling', 'tek', 'boogsoort', 'breedte', 'diepte', 'dieptemaat', 'dieptevanaf', 'hout', 'zijde', 'werk', 'staand', 'liggend', 'roedesoort', 'plek'];
   var ROLSLEUTEL = 'inmeten-rol';
   function leesRol() { try { var r = localStorage.getItem(ROLSLEUTEL); if (r === 'KAN' || r === 'BOUW') return r; } catch (e) { } return null; }
@@ -154,7 +155,7 @@
   function statusVan(k) { return M.statusVan(k, compleetLijst()); }
   function reken(k) { return M.reken(k); }
   var MSETS = M.MSETS, ZIJDEN = M.ZIJDEN, SETNAAM = M.SETNAAM, RE_KETTING = M.RE_KETTING, RE_OND = M.RE_OND;
-  var LENGTE = { x: ['b_boven', 'b_onder', 'b_midden', 'bu_b_boven', 'bu_b_onder'], y: ['h_links', 'h_rechts', 'h_midden', 'bu_h_links', 'bu_h_rechts'] };
+  var LENGTE = { x: ['b_boven', 'b_onder', 'b_midden', 'bu_b_boven', 'bu_b_onder', 'bu_b_midden'], y: ['h_links', 'h_rechts', 'h_midden', 'bu_h_links', 'bu_h_rechts', 'bu_h_midden'] };
   var heel = M.heel, totaalSleutel = M.totaalSleutel, dynDef = M.dynDef;
   var matenVan = M.matenVan, kettingSleutels = M.kettingSleutels;
   /** Voor het invulvak: bij welke set hoort de maat en wat is het precies (vak 2 van 3 ...). */
@@ -180,7 +181,8 @@
       return { set: '', tekst: 'Ventilatierooster · ' + (r[2] === 'h' ? 'hoogte' : 'breedte (alleen als hij niet over de hele breedte gaat)') + (o && o.opm ? ' · ' + o.opm : '') };
     }
     var t = { b_boven: ['bi', 'breedte boven (hoofdmaat)'], b_onder: ['bi', 'breedte onder (hoofdmaat)'], h_links: ['bi', 'hoogte links (hoofdmaat)'], h_rechts: ['bi', 'hoogte rechts (hoofdmaat)'],
-      bu_b_boven: ['bu', 'breedte boven (hoofdmaat)'], bu_b_onder: ['bu', 'breedte onder (hoofdmaat)'], bu_h_links: ['bu', 'hoogte links (hoofdmaat)'], bu_h_rechts: ['bu', 'hoogte rechts (hoofdmaat)'] }[s];
+      bu_b_boven: ['bu', 'breedte boven (hoofdmaat)'], bu_b_onder: ['bu', 'breedte onder (hoofdmaat)'], bu_h_links: ['bu', 'hoogte links (hoofdmaat)'], bu_h_rechts: ['bu', 'hoogte rechts (hoofdmaat)'],
+      b_midden: ['bi', 'breedte midden (op de hartlijn)'], h_midden: ['bi', 'hoogte midden (op de hartlijn)'], bu_b_midden: ['bu', 'breedte midden (op de hartlijn)'], bu_h_midden: ['bu', 'hoogte midden (op de hartlijn)'] }[s];
     if (t) return { set: t[0], tekst: t[1] + (k.onderdelen.some(function (x) { return x.soort === 'Ronding/boog' && x.boogsoort !== 'in'; }) && /h_/.test(s) ? ', tot de aanzet van de boog' : '') };
     var v = veldDef(s);
     return { set: '', tekst: v ? v.label : s };
@@ -194,9 +196,9 @@
       r = r.concat(kettingSleutels(set, 'boven', m.zg.boven), [totaalSleutel(set, 'boven')], pijl, sp('boven'),
         kettingSleutels(set, 'rechts', m.zg.rechts).reverse(), [totaalSleutel(set, 'rechts')], sp('rechts'),
         kettingSleutels(set, 'onder', m.zg.onder).reverse(), [totaalSleutel(set, 'onder')], sp('onder'),
-        kettingSleutels(set, 'links', m.zg.links), [totaalSleutel(set, 'links')], sp('links'));
+        kettingSleutels(set, 'links', m.zg.links), [totaalSleutel(set, 'links')], sp('links'), M.middenSleutels(set));   // 0.8 wens 26: dan de middenmaten
     });
-    r = r.concat(['diag_1', 'diag_2', 'b_midden', 'h_midden']);
+    r = r.concat(['diag_1', 'diag_2']);
     k.onderdelen.forEach(function (o) { if (o.soort === 'Ventilatierooster') r.push('o.' + o.id + '.h', 'o.' + o.id + '.b'); });
     k.onderdelen.forEach(function (o) { if (o.soort === 'Kruismaat') r.push('o.' + o.id + '.d1', 'o.' + o.id + '.d2'); });
     return r;
@@ -542,17 +544,20 @@
       if (h[2] === 'k' && h[3]) return { naam: 'kozijn', pid: h[1], id: h[3] };
       if (h[2] === 'overzicht') return { naam: 'overzicht', pid: h[1] };
       if (h[2] === 'rapport') return { naam: 'rapport', pid: h[1] };
+      if (h[2] === '3d') return { naam: '3d', pid: h[1] };
       return { naam: 'project', pid: h[1] };
     }
     if (h[0] === 'beheer') return { naam: 'beheer' };
     return { naam: 'projecten' };
   }
   function ga(hash) { if (location.hash === hash) render(); else location.hash = hash; }
-  window.addEventListener('hashchange', function () { S.gekozen = null; S.keuze = []; S.lijnKeuze = null; S.modus = 'kiezen'; S.stretch = null; S.kruisKies = null; S.roedeTek = false; S.roosterTek = false; render(); });
+  window.addEventListener('hashchange', function () { S.gekozen = null; S.keuze = []; S.lijnKeuze = null; S.modus = S.naModus || 'kiezen'; S.naModus = null; S.naast = null; S.setKeuze = null; S.stretch = null; S.kruisKies = null; S.roedeTek = false; S.roosterTek = false; render(); });
 
-  var doek = null;
+  var doek = null, doek2 = null;
   function render(stil) {
     if (doek) { doek.weg(); doek = null; }
+    if (doek2) { doek2.weg(); doek2 = null; }
+    if (S.d3) { S.d3.weg(); S.d3 = null; }
     var app = document.getElementById('app');
     var scroll = stil ? window.scrollY : 0;
     app.textContent = '';
@@ -574,6 +579,7 @@
     else if (r.naam === 'project') scherm = projectScherm();
     else if (r.naam === 'overzicht') scherm = overzichtScherm();
     else if (r.naam === 'rapport') scherm = rapportScherm();
+    else if (r.naam === '3d') scherm = drieDScherm();
     else if (r.naam === 'tekening') scherm = tekeningScherm(r.id);
     else if (r.naam === 'kozijn') scherm = kozijnScherm(r.id);
     document.body.classList.toggle('rapport-open', r.naam === 'rapport');   // 0.6: afdrukken = het rapport zoals het op het scherm staat
@@ -620,6 +626,7 @@
       tabs.push(['#/p/' + r.pid, S.proj.project.werknummer, r.naam === 'project' || r.naam === 'tekening' || r.naam === 'kozijn']);
       if (isKantoor()) tabs.push(['#/p/' + r.pid + '/overzicht', 'Overzicht', r.naam === 'overzicht']);
       if (faseNu() !== 'voorbereiding') tabs.push(['#/p/' + r.pid + '/rapport', 'Rapport', r.naam === 'rapport']);
+      tabs.push(['#/p/' + r.pid + '/3d', '3D', r.naam === '3d']);   // 0.8
     }
     tabs.push(['#/beheer', 'Instellingen', r.naam === 'beheer']);
     var nav = el('nav', { class: 'tabs', 'aria-label': 'Onderdelen' }, tabs.map(function (x) { return el('a', { class: 'tab' + (x[2] ? ' actief' : ''), href: x[0] }, x[1]); }));
@@ -828,6 +835,7 @@
       !isKantoor() && fz !== 'voorbereiding' ? el('button', { class: 'knop' + (fz === 'vrijgegeven' ? ' goud' : ''), type: 'button', 'data-knop': 'afronden', onclick: function () { afronden(p); } }, fz === 'ingemeten' ? 'Opnieuw afronden' : 'Inmeten afronden') : null,
       fz !== 'voorbereiding' ? el('button', { class: 'knop', type: 'button', 'data-knop': 'rapport', onclick: function () { ga('#/p/' + p.id + '/rapport'); } }, 'Rapport') : null,
       fz !== 'voorbereiding' ? el('button', { class: 'knop', type: 'button', 'data-knop': 'export', onclick: function () { exportDialoog(p); } }, 'Export opmeting') : null,
+      el('button', { class: 'knop', type: 'button', 'data-knop': 'drie-d', title: 'De gevels rechtop op de plattegrond, met de kozijnen (koppelnummers)', onclick: function () { ga('#/p/' + p.id + '/3d'); } }, '3D'),
       isKantoor() ? el('button', { class: 'knop hoofd', type: 'button', title: 'Een aanzicht: kozijnen tekenen zoals ze in de gevel staan', onclick: function () { tekeningInladen(p.id, 'gevel'); } }, '+ Gevel') : null,
       isKantoor() ? el('button', { class: 'knop hoofd', type: 'button', title: 'Bovenaanzicht: de breedte en de TS; hoogte en vorm op de bouw', onclick: function () { tekeningInladen(p.id, 'plattegrond'); } }, '+ Plattegrond') : null,
       el('button', { class: 'knop' + (isKantoor() ? '' : ' hoofd'), type: 'button', onclick: function () { delen(p.id); } }, 'Project delen'),
@@ -1073,6 +1081,32 @@
     var cache = {};
     function ind(k) { if (!cache[k.id]) cache[k.id] = k.muur && o.plattegrond ? V.platIndeling(k) : V.indeling(k); return cache[k.id]; }   // 0.7: in de plattegrond langs de muur
     var pijlen = [];   // 0.7: de pijltjes naar buiten (plattegrond), in schermpunten: { k, a, b }
+    var kpPijlen = [], kpGrepen = [], kpLabels = [];   // 0.8: de koppellijnen in schermpunten
+    /** 0.8: de koppellijnen zoals ze nu getekend worden (tijdens het slepen de nieuwe ligging). */
+    function kpLijnen() {
+      var l = (o.koppel && o.koppel.lijnen) || [];
+      if (sleep && sleep.soort === 'kp' && sleep.lijn && bewogen) { l = l.slice(); l[sleep.li] = sleep.lijn; }
+      return l;
+    }
+    /** 0.8: wat er onder de muis ligt van de koppellijnen: een punt (slepen), het pijltje (omdraaien), het nummer of de lijn (kiezen). */
+    function kpPak(x, y) {
+      if (!o.koppel) return null;
+      var g = kpGrepen.filter(function (q) { return Math.hypot(q.q[0] - x, q.q[1] - y) < 11; })[0];
+      if (g) return { soort: 'kp', li: g.li, pi: g.pi };
+      var pl = kpPijlen.filter(function (q) { return afst([x, y], q.a, q.b) < 9; })[0];
+      if (pl) return { soort: 'kpom', li: pl.li };
+      var lb = kpLabels.filter(function (q) { return x >= q.r[0] && x <= q.r[2] && y >= q.r[1] && y <= q.r[3]; })[0];
+      if (lb) return { soort: 'kplijn', li: lb.li };
+      var hit = null;
+      kpLijnen().some(function (l, i) { var pts = (l.punten || [l.p1, l.p2]).map(scherm); for (var j = 1; j < pts.length; j++) if (afst([x, y], pts[j - 1], pts[j]) < 6) { hit = { soort: 'kplijn', li: i }; return true; } return false; });
+      return hit;
+    }
+    function sluitKoppel() {
+      if (punten.length < 2) { toast('Een koppellijn heeft minstens twee punten.'); return; }
+      var pts = punten; punten = []; muis = null;
+      o.koppel.opNieuw(pts);
+      teken(); zetHint();
+    }
     function maat() {
       var r = houder.getBoundingClientRect();
       W = Math.max(50, r.width); H = Math.max(50, r.height);
@@ -1101,6 +1135,10 @@
       else if (m === 'kiezen' && o.kantoor && S.ctrlVast) tekst = 'Ctrl staat vast: sleep een kozijn naar een nieuwe plek voor een kopie (met een eigen merk); tik = erbij of eraf.';
       else if (m === 'kiezen' && o.kantoor && S.meerKiezen) tekst = 'Meer kiezen: elke tik zet een kozijn erbij of haalt het eraf; een kader slepen kiest alles erin. Sleep een gekozen kozijn: ze gaan allemaal mee.';
       if (o.plattegrond && m === 'lijn') tekst = punten.length ? 'Klik het eind van de lijn: in een plattegrond is het altijd een tussenstijl (TS), dwars op de muur, ook bij een staande of schuine muur.' : 'TS: klik in een kozijn het begin van een lijn dwars over de muur.';
+      if (m === 'koppel' && o.koppel && o.koppel.plat) tekst = punten.length < 2 ? 'Koppellijn: klik de punten langs de buitenkant van de gevel, van links naar rechts zoals je er van buiten voor staat (' + punten.length + ' gezet).' : 'Nog een punt (knik of boog), of dubbelklik / Enter = klaar (' + punten.length + ' punten). Esc = stoppen.';
+      else if (m === 'koppel' && o.koppel) tekst = punten.length ? 'Klik het rechterpunt: de lijn blijft liggend (op de hoogte van het eerste punt).' : 'Koppellijn in de gevel: klik links het punt dat bij het begin van de lijn in de plattegrond hoort, dan rechts. Liggend, bv. op maaiveld of vloer.';
+      else if (m === 'nulpunt') tekst = 'Nulpunt: klik het punt in de plattegrond dat (0, 0, 0) wordt.';
+      if (m === 'kiezen' && o.koppel && o.koppel.bewerk && o.koppel.lijnen.length && !tekst) tekst = 'Paarse lijn = koppellijn: sleep een punt om hem te verleggen, klik het nummer om hem te wijzigen' + (o.koppel.plat ? ', klik het pijltje om links en rechts om te draaien.' : '.');
       if (o.plattegrond && m === 'kiezen' && !tekst) tekst = 'Het blauwe pijltje wijst naar buiten; links en rechts zijn zoals je het van buiten ziet. Klik op het pijltje om het om te draaien.';
       if (m === 'kiezen' && o.kantoor && (o.keuze || []).length > 1) tekst = o.keuze.length + ' gekozen · slepen = samen verplaatsen · Ctrl + slepen = van elk een kopie · pijltjes = een stapje · Delete = weg · Esc = keuze leeg' + (tekst ? ' · ' + tekst : '');
       if (SP) tekst = 'Gezien vanuit binnen (gespiegeld)' + (tekst ? ' · ' + tekst : '');
@@ -1180,6 +1218,12 @@
           });
         }
       });
+      // 0.8: de koppellijnen (paars, gestippeld); tijdens het slepen de nieuwe ligging
+      if (o.koppel) kpLijnen().forEach(function (l, i) {
+        var pts = l.punten || [l.p1, l.p2];
+        ctx.beginPath(); pts.forEach(function (q, j) { if (j) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); });
+        ctx.setLineDash([12 / s, 6 / s]); ctx.lineWidth = (o.koppel.gekozen === i ? 6 : 4) / s; ctx.strokeStyle = KP_KLEUR; ctx.stroke(); ctx.setLineDash([]);
+      });
       // kopie of verplaatsen tijdens het slepen (een of meer kozijnen)
       if (sleep && (sleep.soort === 'kopie' || sleep.soort === 'verplaats') && bewogen) {
         ctx.save(); ctx.translate(sleep.dx || 0, sleep.dy || 0);
@@ -1204,8 +1248,9 @@
         if (o.modus === 'rechthoek' && p2.length === 2) { var a = p2[0], b = p2[1]; ctx.rect(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])); }
         else if (o.modus === 'rond' && p2.length === 2) { var rr = rondR(p2[0], p2[1]); ctx.ellipse(p2[0][0], p2[0][1], rr[0], rr[1], 0, 0, 2 * Math.PI); }
         else p2.forEach(function (p, i) { if (i) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); });
-        ctx.lineWidth = 2 / s; ctx.strokeStyle = o.modus === 'schalen' ? '#1f5fa8' : '#bf9b5f'; ctx.stroke();
-        punten.forEach(function (p) { ctx.fillStyle = o.modus === 'schalen' ? '#1f5fa8' : '#bf9b5f'; ctx.fillRect(p[0] - 4 / s, p[1] - 4 / (s * KY), 8 / s, 8 / (s * KY)); });
+        var tk = o.modus === 'schalen' ? '#1f5fa8' : o.modus === 'koppel' ? KP_KLEUR : '#bf9b5f';
+        ctx.lineWidth = (o.modus === 'koppel' ? 3 : 2) / s; ctx.strokeStyle = tk; ctx.stroke();
+        punten.forEach(function (p) { ctx.fillStyle = tk; ctx.fillRect(p[0] - 4 / s, p[1] - 4 / (s * KY), 8 / s, 8 / (s * KY)); });
       }
       // schermpunten: grepen, merken, vullingen
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1249,6 +1294,44 @@
         ctx.fillStyle = kl; ctx.fill();
         pijlen.push({ k: k, a: a, b: b });
       });
+      // 0.8: koppellijnen in schermpunten: grepen op de punten, het nummer, in de plattegrond een pijltje naar buiten; het nulpunt
+      kpPijlen = []; kpGrepen = []; kpLabels = [];
+      if (o.koppel) {
+        kpLijnen().forEach(function (l, i) {
+          var pts = l.punten || [l.p1, l.p2], sc = pts.map(scherm);
+          sc.forEach(function (q, j) {
+            ctx.beginPath(); ctx.arc(q[0], q[1], o.koppel.bewerk ? 5.5 : 4, 0, 2 * Math.PI);
+            ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = KP_KLEUR; ctx.stroke();
+            kpGrepen.push({ li: i, pi: j, q: q });
+          });
+          // het midden (over de lengte) voor het nummer en het pijltje
+          var L = 0, cum = [0]; for (var j = 1; j < pts.length; j++) { L += Math.hypot(pts[j][0] - pts[j - 1][0], (pts[j][1] - pts[j - 1][1]) * KY); cum.push(L); }
+          var h = L / 2, a = 0; while (a < pts.length - 2 && cum[a + 1] < h) a++;
+          var f = (h - cum[a]) / ((cum[a + 1] - cum[a]) || 1), A = pts[a], B = pts[a + 1], mid = [A[0] + f * (B[0] - A[0]), A[1] + f * (B[1] - A[1])], ms = scherm(mid);
+          if (o.koppel.plat) {
+            var dx = (B[0] - A[0]) * (SP ? -1 : 1), dy = (B[1] - A[1]) * KY, d = Math.hypot(dx, dy) || 1, nx = -dy / d, ny = dx / d;   // buiten = rechts van de looprichting (y omlaag)
+            if (SP) { nx = -nx; ny = -ny; }
+            var p0 = [ms[0] + nx * 4, ms[1] + ny * 4], p1 = [ms[0] + nx * 34, ms[1] + ny * 34];
+            ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.lineWidth = 2.6; ctx.strokeStyle = KP_KLEUR; ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(p1[0] + nx * 2, p1[1] + ny * 2); ctx.lineTo(p1[0] - nx * 9 - ny * 6, p1[1] - ny * 9 + nx * 6); ctx.lineTo(p1[0] - nx * 9 + ny * 6, p1[1] - ny * 9 - nx * 6); ctx.closePath(); ctx.fillStyle = KP_KLEUR; ctx.fill();
+            kpPijlen.push({ li: i, a: p0, b: p1 });
+            var binnen = [ms[0] - nx * 18, ms[1] - ny * 18];   // het nummer aan de binnenkant, het pijltje buiten
+          }
+          var tx = '⇄ ' + l.nr + (o.koppel.plat ? '' : ' · peil ' + getal(l.hoogte || 0)), w = ctx.measureText(tx).width + 12, lx = o.koppel.plat ? binnen[0] : ms[0], ly = o.koppel.plat ? binnen[1] : ms[1] - 16;
+          ctx.font = '600 12px "Segoe UI", system-ui, sans-serif'; w = ctx.measureText(tx).width + 12;
+          ctx.fillStyle = KP_KLEUR; ctx.fillRect(lx - w / 2, ly - 10, w, 20);
+          ctx.fillStyle = '#fff'; ctx.fillText(tx, lx, ly + 1);
+          kpLabels.push({ li: i, r: [lx - w / 2, ly - 10, lx + w / 2, ly + 10] });
+          // de linkerkant (gezien van buiten) met een L, de rechterkant met een R
+          [[sc[0], 'L'], [sc[sc.length - 1], 'R']].forEach(function (x) { ctx.font = '700 10px "Segoe UI", system-ui, sans-serif'; ctx.fillStyle = KP_KLEUR; ctx.fillText(x[1], x[0][0], x[0][1] + 15); });
+        });
+        if (o.koppel.plat && o.koppel.nulpunt) {
+          var nq = scherm(o.koppel.nulpunt);
+          ctx.beginPath(); ctx.arc(nq[0], nq[1], 8, 0, 2 * Math.PI); ctx.fillStyle = 'rgba(198,40,40,.18)'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#c62828'; ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(nq[0] - 12, nq[1]); ctx.lineTo(nq[0] + 12, nq[1]); ctx.moveTo(nq[0], nq[1] - 12); ctx.lineTo(nq[0], nq[1] + 12); ctx.stroke();
+          ctx.font = '700 11px "Segoe UI", system-ui, sans-serif'; ctx.fillStyle = '#c62828'; ctx.fillText(o.koppel.nulpuntEigen ? 'nulpunt' : 'nulpunt (standaard)', nq[0], nq[1] - 18);
+        }
+      }
       ctx.font = '600 13px "Segoe UI", system-ui, sans-serif';
       o.kozijnen.forEach(function (k) {
         var r = kader(huidig(k).poly), q = scherm([(r[0] + r[2]) / 2, (r[1] + r[3]) / 2]), tx = (k.status === 'groen' ? '✓ ' : '') + k.merk;
@@ -1304,6 +1387,24 @@
     }
     function klik(x, y, e) {
       var p = naarTek(x, y), k;
+      if (o.modus === 'nulpunt' && o.koppel) { o.koppel.opNulpunt(p); return; }   // 0.8
+      if (o.modus === 'koppel' && o.koppel) {   // 0.8: gevel: twee klikken, liggend; plattegrond: punten tot dubbelklik of Enter
+        if (!o.koppel.plat) {
+          if (!punten.length) { punten.push(p); teken(); zetHint(); return; }
+          var ka = punten[0], kb = [p[0], ka[1]];
+          punten = []; muis = null;
+          if (Math.abs(kb[0] - ka[0]) * s < 8) toast('De koppellijn is te kort: klik twee punten naast elkaar.');
+          else o.koppel.opNieuw([ka, kb]);
+          teken(); zetHint(); return;
+        }
+        if (punten.length >= 2) { var ke = punten[punten.length - 1]; if (Math.hypot((ke[0] - p[0]) * s, (ke[1] - p[1]) * s * KY) < 10) { sluitKoppel(); return; } }
+        punten.push(p); teken(); zetHint(); return;
+      }
+      if (o.modus === 'kiezen' && o.koppel && o.koppel.bewerk) {   // 0.8: het pijltje (omdraaien) of het nummer / de lijn (wijzigen)
+        var kh = kpPak(x, y);
+        if (kh && kh.soort === 'kpom') { o.koppel.opOm(kh.li); return; }
+        if (kh) { o.koppel.opKies(kh.li); return; }
+      }
       if (o.plattegrond && o.opMuur && (o.modus === 'kiezen' || o.modus === 'bewerken') && !punten.length) {   // 0.7: klik op een pijltje = de buitenzijde omdraaien
         var pl = pijlen.filter(function (q) { return afst([x, y], q.a, q.b) < 10; })[0];
         if (pl) { o.opMuur(pl.k); return; }
@@ -1418,6 +1519,14 @@
       var d = [p[0] - sleep.p0[0], p[1] - sleep.p0[1]], g0 = sleep.g0, k = sleep.k, zonder = {};
       snaps = [];
       if (sleep.soort === 'kader') { sleep.s1 = scherm(p); return; }
+      if (sleep.soort === 'kp') {   // 0.8: koppellijn: in de gevel blijft hij liggend
+        var l = JSON.parse(JSON.stringify(sleep.l0)), dd = d;
+        if (l.punten) l.punten = l.punten.map(function (q, j) { return sleep.pi < 0 || sleep.pi === j ? [q[0] + dd[0], q[1] + dd[1]] : q; });
+        else if (sleep.pi === 0) { l.p1 = [l.p1[0] + dd[0], l.p1[1] + dd[1]]; l.p2 = [l.p2[0], l.p1[1]]; }
+        else if (sleep.pi === 1) { l.p2 = [l.p2[0] + dd[0], l.p2[1] + dd[1]]; l.p1 = [l.p1[0], l.p2[1]]; }
+        else { l.p1 = [l.p1[0] + dd[0], l.p1[1] + dd[1]]; l.p2 = [l.p2[0] + dd[0], l.p2[1] + dd[1]]; }
+        sleep.lijn = l; return;
+      }
       if (sleep.soort === 'kopie' || sleep.soort === 'verplaats') {
         // snappen gemeten vanaf het kozijn dat je vasthoudt, op de buren die niet meegaan
         var rk = kader(k.pts);
@@ -1450,6 +1559,7 @@
       }
       if (sleep.soort === 'lijn') {
         var R = ind(k).R, FF = ind(k).frame, f = FF ? V.framePlek(FF, p)[0] : sleep.seg.soort === 'TS' ? (p[0] - R.x1) / (R.x2 - R.x1) : (R.yb - p[1]) / (R.yb - R.yt);
+        if (!FF) { var fh = V.hoekSnap(ind(k).poly, R, sleep.seg.soort, f, 10 / (s * (sleep.seg.soort === 'TS' ? Math.abs(R.x2 - R.x1) : Math.abs(R.yb - R.yt) * KY) || 1)); if (fh !== null) f = fh; }   // 0.8 wens 28: op een hoek van de omtrek
         sleep.f = Math.round(Math.max(0.03, Math.min(0.97, f)) * 10000) / 10000; return;
       }
       if (sleep.soort === 'ellips') {
@@ -1484,7 +1594,11 @@
       var ids = Object.keys(wijs);
       if (ids.length === 1) {
         start = { x: p[0], y: p[1], ox: ox, oy: oy }; bewogen = false; sleep = null; snaps = [];
-        if (o.kantoor && o.modus === 'kiezen') {
+        if (o.koppel && o.koppel.bewerk && o.modus === 'kiezen') {   // 0.8: een punt van een koppellijn slepen, of de lijn zelf
+          var kh = kpPak(p[0], p[1]);
+          if (kh && (kh.soort === 'kp' || kh.soort === 'kplijn')) sleep = { soort: 'kp', li: kh.li, pi: kh.soort === 'kp' ? kh.pi : -1, p0: naarTek(p[0], p[1]), l0: JSON.parse(JSON.stringify(o.koppel.lijnen[kh.li])) };
+        }
+        if (!sleep && o.kantoor && o.modus === 'kiezen') {
           var k = raak(p[0], p[1]), pan = e.button === 1 || e.shiftKey;
           if (k && k.id && (ctrl(e) || keuze[k.id])) {
             // wens 24: een gekozen kozijn slepen = de hele keuze mee; met Ctrl = van elk een kopie (wens 5). Een niet-gekozen kozijn slepen = de tekening schuiven (zoals 0.4)
@@ -1521,7 +1635,7 @@
         if (bewogen && sleep) { sleepNaar(naarTek(p[0], p[1])); teken(); return; }
         if (bewogen) { ox = start.ox + dx; oy = start.oy + dy; bewaar(); teken(); return; }
       }
-      if (o.modus !== 'kiezen' && o.modus !== 'bewerken' && punten.length) { muis = naarTek(p[0], p[1]); teken(); if (o.modus === 'rechthoek') zetHint(); }
+      if (o.modus !== 'kiezen' && o.modus !== 'bewerken' && punten.length) { muis = naarTek(p[0], p[1]); if (o.modus === 'koppel' && o.koppel && !o.koppel.plat) muis[1] = punten[0][1]; teken(); if (o.modus === 'rechthoek') zetHint(); }
       else if (e.pointerType === 'mouse' && (o.modus === 'kiezen' || o.modus === 'bewerken')) {
         var hh = o.modus === 'bewerken' ? pak(p[0], p[1]) : null, h = o.modus === 'bewerken' ? (hh ? hh.k : null) : raak(p[0], p[1]);
         cv.style.cursor = hh ? (hh.soort === 'romp' ? 'move' : hh.soort === 'lijn' ? (hh.seg.soort === 'TS' ? 'ew-resize' : 'ns-resize') : 'crosshair') : h ? (o.kantoor && (e.ctrlKey || S.ctrlVast) ? 'copy' : 'pointer') : '';
@@ -1542,6 +1656,7 @@
           o.opKader(o.kozijnen.filter(function (k) { var q = kader(k.pts); return q[0] >= r[0] && q[2] <= r[2] && q[1] >= r[1] && q[3] <= r[3]; }), sl.erbij);
         }
         else if (sl.soort === 'lijn') { if (sl.f !== undefined) o.opLijnF(sl.k, sl.seg.o, sl.f); }
+        else if (sl.soort === 'kp') { if (sl.lijn) o.koppel.opVerplaats(sl.li, sl.lijn); }
         else if (sl.geo) o.opGeo(sl.k, sl.geo);
         teken();
       } else if (was === 1 && start && !bewogen) { sleep = null; klik(p[0], p[1], e); }
@@ -1565,9 +1680,12 @@
         return;
       }
       if (e.key === 'Enter' && o.modus === 'veelhoek') sluitVeelhoek();
+      if (e.key === 'Enter' && o.modus === 'koppel' && o.koppel && o.koppel.plat && punten.length) sluitKoppel();
       if ((e.key === 'Delete' || e.key === 'Backspace') && o.kantoor && !punten.length && o.opWeg) { e.preventDefault(); o.opWeg(); }
     }
-    function dubbel(e) { if (o.modus === 'veelhoek') { e.preventDefault(); if (punten.length > 3) punten.pop(); sluitVeelhoek(); } }
+    function dubbel(e) {
+      if (o.modus === 'koppel' && o.koppel && o.koppel.plat && punten.length >= 2) { e.preventDefault(); sluitKoppel(); return; }
+      if (o.modus === 'veelhoek') { e.preventDefault(); if (punten.length > 3) punten.pop(); sluitVeelhoek(); } }
     function grootte() { var oud = { W: W, H: H }; maat(); if (oud.W) { ox += (W - oud.W) / 2; oy += (H - oud.H) / 2; } bewaar(); teken(); }
     cv.addEventListener('pointerdown', af);
     cv.addEventListener('pointermove', beweeg);
@@ -1616,6 +1734,8 @@
     var plat = t.gebruik === 'plattegrond';   // 0.7: in de plattegrond geen roede of rooster, en elke lijn is een TS
     if (plat && (S.modus === 'roede' || S.modus === 'rooster')) S.modus = 'kiezen';
     if (!isKantoor() && !bouwTekent) S.modus = 'kiezen';
+    if (!isKantoor() && (S.modus === 'koppel' || S.modus === 'nulpunt')) S.modus = 'kiezen';   // 0.8: de bouw kijkt alleen naar de koppeling
+    if (!plat && S.modus === 'nulpunt') S.modus = 'kiezen';
     function kiesLijst(l) { S.keuze = l; S.gekozen = l.length ? l[l.length - 1] : null; S.lijnKeuze = null; render(true); }
     var opties = {
       kozijnen: kz, voorstellen: voorstellen, gekozen: S.gekozen || (!isKantoor() ? S.laatst : null), lijn: lijnKeuze, modus: S.modus, kantoor: isKantoor(), keuze: S.keuze.slice(), spiegel: spiegel,
@@ -1657,6 +1777,7 @@
       opRooster: function (k, I, vi) { var c = V.rompPlek(I.R, I.vakken[vi].c[0], I.vakken[vi].c[1]); roosterErbij(k, c[0], c[1], 'buiten', vi, true); },
       opMuur: function (k) { muurOmdraaien(k); },
       opSchaal: function (a, b) { schaalDialoog(t, a, b); },
+      koppel: koppelOpties(t, z, null),   // 0.8
       opWeg: function () {
         if (lijnKeuze) lijnWeg(gekozen, lijnKeuze.oid);
         else if (S.modus === 'kiezen' && S.keuze.length > 1) kozijnenWeg(kz.filter(function (k) { return S.keuze.indexOf(k.id) >= 0; }));
@@ -1679,6 +1800,8 @@
       paneel.appendChild(el('div', { class: 'gereedschap' }, modusKnop('kiezen', 'Kiezen', 'Kiezen; Ctrl + slepen = kopie'), modusKnop('bewerken', 'Bewerken', 'Hoeken en randen slepen; Ctrl + slepen op een rand = boog'),
         modusKnop('rechthoek', 'Rechthoek'), modusKnop('veelhoek', 'Veelhoek'), modusKnop('rond', 'Rond kozijn', 'Cirkel; met Bewerken oprekken tot een ovaal'), modusKnop('lijn', plat ? 'TS' : 'TS / TO', plat ? 'Tussenstijl: een lijn dwars over de muur' : 'Tussenstijl of tussendorpel'),
         modusKnop('vulling', 'Vakvulling'), plat ? null : modusKnop('roede', 'Roede', 'Twee klikken in een vak; de roeden worden gelijk verdeeld'), plat ? null : modusKnop('rooster', 'Rooster', 'Klik in een vak: ventilatierooster over de hele vakbreedte'), modusKnop('schalen', 'Schalen', 'Twee punten en de echte afstand'),
+        modusKnop('koppel', 'Koppellijn', plat ? 'Een lijn langs de buitenkant van een gevel, van links naar rechts gezien van buiten (dubbelklik of Enter = klaar)' : 'Een liggende lijn tussen dezelfde twee punten als in de plattegrond (twee klikken)'),
+        plat ? modusKnop('nulpunt', 'Nulpunt', 'Klik het punt dat (0, 0, 0) wordt in het 3D-model') : null,
         voorstellen ? el('button', { class: 'knop' + (S.toonVoorstellen ? ' aan' : ''), type: 'button', onclick: function () { S.toonVoorstellen = !S.toonVoorstellen; render(true); } }, 'Voorstellen (' + voorstellen.length + ')') : null,
         el('button', { class: 'knop' + (S.ctrlVast ? ' aan' : ''), type: 'button', title: 'Voor een tablet of telefoon: doet alsof Ctrl ingedrukt is', onclick: function () { S.ctrlVast = !S.ctrlVast; render(true); } }, 'Ctrl vast'),
         el('button', { class: 'knop' + (S.meerKiezen ? ' aan' : ''), type: 'button', 'data-knop': 'meer', title: 'Voor een tablet of telefoon: elke tik zet een kozijn erbij of haalt het eraf', onclick: function () { S.meerKiezen = !S.meerKiezen; if (S.meerKiezen) S.modus = 'kiezen'; render(true); } }, 'Meer kiezen')));
@@ -1726,15 +1849,391 @@
       }
     }
     paneel.appendChild(legenda);
+    paneel.appendChild(koppelVak(t, z));   // 0.8
     paneel.appendChild(el('div', { class: 'ruimte' }));
     paneel.appendChild(el('div', { class: 'kozijnlijst' }, kz.map(function (k) {
       return el('button', { type: 'button', class: k.id === S.gekozen || S.keuze.indexOf(k.id) >= 0 || (!isKantoor() && k.id === S.laatst) ? 'gekozen' : '', onclick: function (ev) { if (isKantoor()) { if (ev.ctrlKey || ev.metaKey || S.meerKiezen) opties.opKozijn(k, true); else { S.keuze = [k.id]; S.gekozen = k.id; S.lijnKeuze = null; render(true); } } else ga('#/p/' + p.id + '/k/' + k.id); } },
         el('span', { class: 'merk' }, (k.status === 'groen' ? '✓ ' : '') + k.merk), el('span', { class: 'zacht klein' }, vormTekst(k, true)), st(k.status));
     })));
     if (!kz.length) paneel.appendChild(el('div', { class: 'zacht' }, isKantoor() ? 'Nog geen kozijnen. Klik een voorstel aan, of teken een rechthoek, veelhoek of rond kozijn.' : 'Op deze tekening zijn nog geen kozijnen aangeklikt.'));
-    var geheel = el('div', { class: 'tek-vak' + (S.sessie.proef ? ' met-proef' : '') }, vak, paneel);
-    setTimeout(function () { if (doek) doek.weg(); doek = Doek(vak, t, opties); }, 0);
+    // 0.8: de gevel met het koppelnummer ernaast (rechts; op een telefoon eronder), om daar meteen de liggende lijn te trekken
+    var naast = plat && S.naast ? naastVak(t, z, S.naast.nr) : null;
+    var geheel = el('div', { class: 'tek-vak' + (S.sessie.proef ? ' met-proef' : '') + (naast ? ' met-naast' : '') }, vak, naast ? naast.vak : null, paneel);
+    setTimeout(function () { if (doek) doek.weg(); doek = Doek(vak, t, opties); if (naast && naast.start) naast.start(); }, 0);
     return [kop(t.naam, p.werknummer, '#/p/' + p.id), geheel];
+  }
+  // ------------------------------------------------------------------ 0.8: koppelen (koppelnummer, koppellijnen, nulpunt) in de tekening
+  /** Opslaan (geeft de belofte; fout = melding in de dialoog). */
+  function kpBewaar(t, body) {
+    var b = { id: t.id }; Object.keys(body).forEach(function (x) { b[x] = body[x]; });
+    return doe('/api/k/koppel', b).then(function (j) { (j.uit && j.uit.meldingen || []).forEach(function (m) { toast(m, 'ok'); }); return j; });
+  }
+  function kpNa() { return laadProject(S.projId).then(function () { render(true); }); }
+  function kpOpslaan(t, body, ok) {
+    return kpBewaar(t, body).then(function () { if (ok) toast(ok, 'ok'); return kpNa(); }, function (e) { toast(e.message, 'fout'); });
+  }
+  function kpKloon(l) { return JSON.parse(JSON.stringify(l || [])); }
+  /** Wat het tekenvlak nodig heeft om de koppellijnen te tonen en te bewerken. naast = { nr } als dit de gevel naast de plattegrond is. */
+  function koppelOpties(t, z, naast) {
+    var plat = t.gebruik === 'plattegrond', kp = t.kp || { nr: '', lijnen: [], nulpunt: null }, lijnen = kp.lijnen || [], nul = null, eigen = false;
+    if (plat) {
+      var res = KP.bereken(z);
+      if (res.model && res.model.nulTek.id === t.id) { nul = res.model.n0; eigen = res.model.nulpunt.gekozen; }
+      else if (kp.nulpunt) { nul = kp.nulpunt; eigen = true; }
+    }
+    return {
+      plat: plat, lijnen: lijnen, nulpunt: nul, nulpuntEigen: eigen, bewerk: isKantoor(), gekozen: null,
+      opNieuw: function (pts) { if (plat) kpNieuwPlat(t, z, pts); else kpNieuwGevel(t, pts, naast); },
+      opOm: function (i) { var l = kpKloon(lijnen); l[i].punten = l[i].punten.slice().reverse(); kpOpslaan(t, { lijnen: l }, 'Koppellijn ' + l[i].nr + ' omgedraaid: links en rechts gewisseld (het pijltje wijst naar buiten).'); },
+      opKies: function (i) { kpLijnDialoog(t, i); },
+      opVerplaats: function (i, nieuw) { var l = kpKloon(lijnen); l[i] = nieuw; kpOpslaan(t, { lijnen: l }); },
+      opNulpunt: function (p) { S.modus = 'kiezen'; kpOpslaan(t, { nulpunt: p }, 'Nulpunt gezet: dit punt is (0, 0, 0) in het 3D-model.'); }
+    };
+  }
+  function volgendKoppelNr(z) {
+    var max = 0;
+    z.tekeningen.forEach(function (t) { if (!t.kp) return; [t.kp.nr].concat((t.kp.lijnen || []).map(function (l) { return l.nr; })).forEach(function (n) { if (/^\d+$/.test(n || '') && +n > max) max = +n; }); });
+    return String(max + 1);
+  }
+  /** Plattegrond: een nieuwe koppellijn; kies het nummer uit de gevels die nog geen lijn in een plattegrond hebben (of typ het). Daarna opent de gevel ernaast. */
+  function kpNieuwPlat(t, z, pts) {
+    var gebruikt = {};
+    z.tekeningen.forEach(function (x) { if (x.gebruik === 'plattegrond' && x.kp) (x.kp.lijnen || []).forEach(function (l) { gebruikt[l.nr.toLowerCase()] = 1; }); });
+    var vrij = volgendKoppelNr(z), gevels = z.tekeningen.filter(function (x) { return x.gebruik !== 'plattegrond'; }).map(function (g) {
+      var nr = (g.kp && g.kp.nr) || ((g.kp && g.kp.lijnen && g.kp.lijnen[0]) ? g.kp.lijnen[0].nr : '');
+      return { g: g, nr: nr };
+    }).filter(function (x) { return !x.nr || !gebruikt[x.nr.toLowerCase()]; });
+    var inp = el('input', { type: 'text', maxlength: 12, placeholder: 'bv. ' + vrij, 'aria-label': 'Koppelnummer' });
+    var knoppen = [{ tekst: 'Annuleren', waarde: null }];
+    gevels.slice(0, 8).forEach(function (x) { knoppen.push({ tekst: (x.nr ? x.nr : vrij + ' (nieuw)') + ' · ' + x.g.naam, waarde: { nr: x.nr || vrij, gevel: x.g, geef: !x.nr } }); });
+    knoppen.push({ tekst: 'Dit nummer', klasse: 'hoofd', actie: function () { var n = KP.nrVan(inp.value); if (!n) throw new Error('Typ een koppelnummer: letters en cijfers, bv. ' + vrij + '.'); return { nr: n }; } });
+    dialoog('Koppellijn ' + pts.length + ' punten', [el('p', null, 'Welke gevel hoort bij deze lijn? Kies een gevel die nog geen lijn in de plattegrond heeft, of typ een nummer.'),
+      el('label', { class: 'veld' }, el('span', null, 'Koppelnummer'), inp),
+      el('p', { class: 'zacht klein' }, 'Daarna opent de gevel ernaast: trek daar de liggende lijn tussen dezelfde twee punten.')], knoppen).then(function (w) {
+        if (!w || typeof w !== 'object') return;
+        var l = kpKloon((t.kp && t.kp.lijnen) || []);
+        if (l.some(function (x) { return x.nr.toLowerCase() === w.nr.toLowerCase(); })) { toast('Koppelnummer ' + w.nr + ' staat al op deze plattegrond. Klik die lijn aan om hem te wijzigen of te verwijderen.', 'fout'); return; }
+        l.push({ nr: w.nr, punten: pts });
+        return kpBewaar(t, { lijnen: l }).then(function () { return w.gevel && w.geef ? kpBewaar(w.gevel, { nr: w.nr }) : null; }).then(function () {
+          toast('Koppellijn ' + w.nr + ' opgeslagen.', 'ok');
+          S.naast = { nr: w.nr }; S.naastModus = null; S.modus = 'kiezen';
+          return kpNa();
+        });
+      }).catch(function (e) { toast(e.message, 'fout'); });
+  }
+  /** Gevel: een nieuwe liggende koppellijn. Naast de plattegrond: meteen met dat nummer; anders een vraag om nummer en peil. */
+  function kpNieuwGevel(t, pts, naast) {
+    var oud = kpKloon((t.kp && t.kp.lijnen) || []);
+    function bewaar(nr, peil) {
+      var vorige = oud.filter(function (x) { return x.nr.toLowerCase() === nr.toLowerCase(); })[0];
+      var l = oud.filter(function (x) { return x !== vorige; }).concat([{ nr: nr, p1: pts[0], p2: pts[1], hoogte: peil === undefined ? (vorige ? vorige.hoogte : 0) : peil }]);
+      var body = { lijnen: l };
+      if (!(t.kp && t.kp.nr)) body.nr = nr;
+      return kpBewaar(t, body);
+    }
+    if (naast) {
+      bewaar(naast.nr).then(function () { toast('Koppellijn ' + naast.nr + ' in ' + t.naam + ' opgeslagen (peil 0 mm; klik het nummer om het peil te wijzigen).', 'ok'); S.naastModus = null; return kpNa(); }).catch(function (e) { toast(e.message, 'fout'); });
+      return;
+    }
+    var heeft = {}; oud.forEach(function (x) { heeft[x.nr.toLowerCase()] = 1; });
+    var voorstel = t.kp && t.kp.nr && !heeft[t.kp.nr.toLowerCase()] ? t.kp.nr : (!oud.length && t.kp && t.kp.nr ? t.kp.nr : '');
+    var nr = el('input', { type: 'text', maxlength: 12, value: voorstel, placeholder: 'bv. 1', 'aria-label': 'Koppelnummer' });
+    var peil = el('input', { type: 'text', inputmode: 'numeric', value: '0', 'aria-label': 'Peil in mm' });
+    dialoog('Koppellijn in de gevel', [el('label', { class: 'veld' }, el('span', null, 'Koppelnummer (hetzelfde als de lijn in de plattegrond)'), nr),
+      el('label', { class: 'veld' }, el('span', null, 'Peil van de lijn (mm, bv. 0 = bovenkant vloer of maaiveld)'), peil),
+      el('p', { class: 'zacht klein' }, 'Meer panelen in een gevel (een uitslag)? Elk paneel een eigen lijn met een eigen nummer.')],
+      [{ tekst: 'Annuleren', waarde: null }, { tekst: 'Opslaan', klasse: 'hoofd', actie: function () {
+        var n = KP.nrVan(nr.value), pl = String(peil.value || '0').replace(/\s/g, '').replace(',', '.');
+        if (!n) throw new Error('Typ een koppelnummer: letters en cijfers, bv. 1 of 5a.');
+        if (!/^-?\d+(\.\d+)?$/.test(pl)) throw new Error('Het peil is een getal in mm (bv. 0 of -600).');
+        return bewaar(n, Math.round(+pl)).then(function () { return 'ok'; });
+      } }]).then(function (w) { if (w === 'ok') { toast('Koppellijn opgeslagen.', 'ok'); S.modus = 'kiezen'; kpNa(); } });
+  }
+  /** Een koppellijn aanklikken: nummer, peil (gevel), omdraaien en de gevel ernaast (plattegrond), verwijderen. */
+  function kpLijnDialoog(t, i) {
+    var lijnen = kpKloon((t.kp && t.kp.lijnen) || []), l = lijnen[i], plat = t.gebruik === 'plattegrond';
+    if (!l) return;
+    var nr = el('input', { type: 'text', maxlength: 12, value: l.nr, 'aria-label': 'Koppelnummer' });
+    var peil = plat ? null : el('input', { type: 'text', inputmode: 'numeric', value: String(l.hoogte || 0), 'aria-label': 'Peil in mm' });
+    var knoppen = [{ tekst: 'Verwijderen', klasse: 'gevaar', actie: function () { lijnen.splice(i, 1); return kpBewaar(t, { lijnen: lijnen }).then(function () { return 'weg'; }); } }];
+    if (plat) { knoppen.push({ tekst: 'Omdraaien', waarde: 'om' }); knoppen.push({ tekst: 'Gevel ernaast', waarde: 'naast' }); }
+    knoppen.push({ tekst: 'Annuleren', waarde: null });
+    knoppen.push({ tekst: 'Opslaan', klasse: 'hoofd', actie: function () {
+      var n = KP.nrVan(nr.value);
+      if (!n) throw new Error('Typ een koppelnummer: letters en cijfers, bv. 1 of 5a.');
+      l.nr = n;
+      if (peil) { var pl = String(peil.value || '0').replace(/\s/g, '').replace(',', '.'); if (!/^-?\d+(\.\d+)?$/.test(pl)) throw new Error('Het peil is een getal in mm.'); l.hoogte = Math.round(+pl); }
+      return kpBewaar(t, { lijnen: lijnen }).then(function () { return 'ok'; });
+    } });
+    dialoog('Koppellijn ' + l.nr, [el('label', { class: 'veld' }, el('span', null, 'Koppelnummer'), nr),
+      peil ? el('label', { class: 'veld' }, el('span', null, 'Peil van de lijn (mm)'), peil) : el('p', { class: 'zacht klein' }, (l.punten || []).length + ' punten, van links naar rechts gezien van buiten. Omdraaien wisselt links en rechts (en dus welke kant buiten is).')], knoppen).then(function (w) {
+        if (w === 'om') { lijnen[i].punten = lijnen[i].punten.slice().reverse(); return kpOpslaan(t, { lijnen: lijnen }, 'Koppellijn ' + l.nr + ' omgedraaid.'); }
+        if (w === 'naast') { S.naast = { nr: l.nr }; S.naastModus = null; render(true); return; }
+        if (w === 'ok' || w === 'weg') { toast(w === 'weg' ? 'Koppellijn verwijderd.' : 'Koppellijn opgeslagen.', 'ok'); S.naast = w === 'weg' ? null : S.naast; return kpNa(); }
+      });
+  }
+  function kpNrDialoog(t) {
+    var nr = el('input', { type: 'text', maxlength: 12, value: (t.kp && t.kp.nr) || '', placeholder: 'bv. 1 of 5a', 'aria-label': 'Koppelnummer' });
+    dialoog('Koppelnummer van ' + t.naam, [el('label', { class: 'veld' }, el('span', null, 'Koppelnummer'), nr), el('p', { class: 'zacht klein' }, 'Het nummer van de lijn in de plattegrond die bij deze gevel hoort. Leeg = geen nummer.')],
+      [{ tekst: 'Annuleren', waarde: null }, { tekst: 'Opslaan', klasse: 'hoofd', actie: function () { return kpBewaar(t, { nr: nr.value.trim() }).then(function () { return 'ok'; }); } }]).then(function (w) { if (w === 'ok') kpNa(); });
+  }
+  /** Het blok Koppeling in het paneel van de tekening: nummer, lijnen met de lengtecontrole, meldingen, knop 3D. */
+  function koppelVak(t, z) {
+    var plat = t.gebruik === 'plattegrond', kp = t.kp || { nr: '', lijnen: [] }, lijnen = kp.lijnen || [], res = KP.bereken(z), nrs = {};
+    lijnen.forEach(function (l) { nrs[l.nr.toLowerCase()] = 1; }); if (kp.nr) nrs[kp.nr.toLowerCase()] = 1;
+    var ctl = res.controles.filter(function (c) { return nrs[c.nr.toLowerCase()]; });
+    var meld = res.meldingen.filter(function (m) { var lm = m.toLowerCase(); return Object.keys(nrs).some(function (n) { return lm.indexOf('koppelnummer ' + n + ' ') >= 0 || lm.indexOf('koppelnummer ' + n + ':') >= 0 || lm.indexOf('koppeling ' + n + ':') >= 0; }) || m.indexOf(t.naam) >= 0; });
+    var blok = el('div', { class: 'koppel-vak' }, el('div', { class: 'rij tussen' }, el('h3', null, 'Koppeling'), el('button', { class: 'knop klein', type: 'button', 'data-knop': 'naar-3d', onclick: function () { ga('#/p/' + S.projId + '/3d'); } }, '3D bekijken')));
+    if (!plat) blok.appendChild(el('div', { class: 'klein rij' }, el('span', null, 'Koppelnummer: '), el('b', { 'data-koppelnr': kp.nr || '' }, kp.nr || '–'), isKantoor() ? el('button', { class: 'knop klein', type: 'button', onclick: function () { kpNrDialoog(t); } }, kp.nr ? 'Wijzigen' : 'Geven') : null));
+    if (!lijnen.length) blok.appendChild(el('div', { class: 'zacht klein' }, plat ? 'Nog geen koppellijnen. Knop Koppellijn: klik de punten langs de buitenkant van een gevel, van links naar rechts zoals je er van buiten voor staat.' : 'Nog geen koppellijn. Knop Koppellijn: een liggende lijn tussen dezelfde twee punten als de lijn in de plattegrond.'));
+    lijnen.forEach(function (l, i) {
+      var c = ctl.filter(function (x) { return x.nr.toLowerCase() === l.nr.toLowerCase(); })[0];
+      blok.appendChild(el('button', { class: 'koppel-rij' + (c && c.waarschuwing ? ' waarschuwing' : ''), type: 'button', 'data-koppel': l.nr, onclick: function () { if (isKantoor()) kpLijnDialoog(t, i); else if (plat) { S.naast = { nr: l.nr }; render(true); } } },
+        el('span', { class: 'kp-nr' }, '⇄ ' + l.nr), el('span', { class: 'klein' }, (c ? c.tekst.replace(/^Koppeling [^:]+: /, '') : 'nog niet gekoppeld') + (plat ? '' : ' · peil ' + getal(l.hoogte || 0) + ' mm'))));
+    });
+    if (plat && res.model && res.model.nulTek.id === t.id) blok.appendChild(el('div', { class: 'zacht klein' }, 'Nulpunt (rood kruis): ' + (res.model.nulpunt.gekozen ? 'zelf gekozen' : 'het eerste punt van de eerste koppellijn') + '.'));
+    meld.forEach(function (m) { blok.appendChild(el('div', { class: 'let klein' }, m)); });
+    return blok;
+  }
+  /** De gevel met koppelnummer nr naast de plattegrond (op een telefoon eronder). Geeft { vak, start }. */
+  function naastVak(t, z, nr) {
+    var lc = String(nr).toLowerCase();
+    function heeftLijn(x) { return x.kp && (x.kp.lijnen || []).some(function (l) { return l.nr.toLowerCase() === lc; }); }
+    var gevels = z.tekeningen.filter(function (x) { return x.gebruik !== 'plattegrond'; });
+    var gt = gevels.filter(heeftLijn)[0] || gevels.filter(function (x) { return x.kp && x.kp.nr && x.kp.nr.toLowerCase() === lc; })[0];
+    var sluit = el('button', { class: 'knop klein', type: 'button', 'aria-label': 'Gevel sluiten', title: 'Sluiten', onclick: function () { S.naast = null; S.naastModus = null; render(true); } }, '×');
+    if (!gt) return { vak: el('div', { class: 'tek-naast' }, el('div', { class: 'naast-kop' }, el('b', null, 'Koppelnummer ' + nr), sluit),
+      el('div', { class: 'naast-leeg' }, el('p', null, 'Geen gevel met koppelnummer ' + nr + '. Welke gevel hoort bij deze lijn?'),
+        isKantoor() ? el('div', { class: 'knoppenrij' }, gevels.map(function (g) { return el('button', { class: 'knop', type: 'button', onclick: function () { kpOpslaan(g, { nr: nr }, g.naam + ' heeft nu koppelnummer ' + nr + '.'); } }, g.naam + (g.kp && g.kp.nr ? ' (nu ' + g.kp.nr + ')' : '')); })) : null)), start: null };
+    var heeft = heeftLijn(gt), mod = !isKantoor() ? 'kiezen' : S.naastModus || (heeft ? 'kiezen' : 'koppel');
+    var dv = el('div', { class: 'tek-doek naast-doek' + (mod !== 'kiezen' ? ' tekenen' : '') });
+    var kop = el('div', { class: 'naast-kop' }, el('b', null, gt.naam), el('span', { class: 'zacht klein' }, heeft ? 'koppellijn ' + nr + ' (sleep een punt om te verleggen)' : 'trek lijn ' + nr + ': klik links en rechts, liggend'),
+      isKantoor() && heeft ? el('button', { class: 'knop klein' + (mod === 'koppel' ? ' aan' : ''), type: 'button', 'data-knop': 'naast-koppel', onclick: function () { S.naastModus = mod === 'koppel' ? 'kiezen' : 'koppel'; render(true); } }, 'Opnieuw trekken') : null,
+      el('button', { class: 'knop klein', type: 'button', onclick: function () { ga('#/p/' + S.projId + '/t/' + gt.id); } }, 'Openen'), sluit);
+    var opt = { kozijnen: z.kozijnen.filter(function (k) { return k.tekening === gt.id; }), voorstellen: null, gekozen: null, lijn: null, modus: mod, kantoor: false, keuze: [], spiegel: false, plattegrond: false,
+      koppel: koppelOpties(gt, z, { nr: nr }), opKozijn: function () { }, opVoorstel: function () { } };
+    return { vak: el('div', { class: 'tek-naast', 'data-naast': gt.id }, kop, dv), start: function () { if (doek2) doek2.weg(); doek2 = Doek(dv, gt, opt); S.doek2 = doek2; } };
+  }
+
+  // ------------------------------------------------------------------ 0.8: de tab 3D (loodrechte projectie, eigen rekenwerk op een tekenvlak)
+  function drieDScherm() {
+    var z = zicht(), p = z.project, res = KP.bereken(z), m = res.model;
+    if (S.d3tek === undefined) S.d3tek = true;
+    var vak = el('div', { class: 'd3-doek' });
+    var knoppen = el('div', { class: 'knoppenrij d3-knoppen' },
+      [['boven', 'Boven'], ['voor', 'Voor'], ['schuin', 'Schuin']].map(function (x) { return el('button', { class: 'knop klein', type: 'button', 'data-d3': x[0], disabled: !m, onclick: function () { if (S.d3) S.d3.stand(x[0]); } }, x[1]); }),
+      el('button', { class: 'knop klein', type: 'button', 'data-d3': 'passend', disabled: !m, onclick: function () { if (S.d3) S.d3.passend(); } }, 'Passend'),
+      el('label', { class: 'vinkje klein' }, el('input', { type: 'checkbox', checked: S.d3tek, 'data-d3': 'tekeningen', onchange: function (e) { S.d3tek = e.target.checked; if (S.d3) S.d3.teken(); } }), ' tekeningen tonen'),
+      isKantoor() && m ? el('button', { class: 'knop klein', type: 'button', 'data-d3': 'nulpunt', onclick: function () { S.naModus = 'nulpunt'; ga('#/p/' + p.id + '/t/' + m.nulTek.id); } }, 'Nulpunt kiezen') : null);
+    var info = [];
+    if (!m) info.push(el('div', { class: 'info' }, el('b', null, 'Nog geen 3D. '), 'Zo werkt het: geef een gevel een koppelnummer (Tekening ...), trek in de plattegrond met Koppellijn een lijn langs die gevel (van links naar rechts gezien van buiten) en trek in de gevel een liggende lijn tussen dezelfde twee punten. Schaal de plattegrond (of de gevel). Dan staan de gevels hier rechtop op de plattegrond.'));
+    if (res.meldingen.length) info.push(el('div', { class: 'let klein d3-meldingen' }, res.meldingen.map(function (x) { return el('div', null, x); })));
+    if (res.controles.length) info.push(el('div', { class: 'd3-controles klein' }, el('h3', null, 'Lengtecontrole'), res.controles.map(function (c) { return el('div', { class: c.waarschuwing ? 'let-op' : 'zacht' }, (c.waarschuwing ? '⚠ ' : '') + c.tekst); })));
+    if (m) {
+      var zonder = z.kozijnen.filter(function (k) { return !m.kozijnen[k.id]; });
+      info.push(el('div', { class: 'zacht klein' }, 'Sleep = draaien · wiel of twee vingers = zoomen · Shift + slepen (of rechts slepen) = schuiven · klik een kozijn = invulblad. ' + Object.keys(m.kozijnen).length + ' kozijnen in 3D' + (zonder.length ? ', ' + zonder.length + ' zonder plek (geen koppellijn op hun tekening)' : '') + '.'));
+      info.push(el('h3', null, 'Referentiepunten (mm)'));
+      info.push(el('div', { class: 'tabelvak' }, el('table', { class: 'lijst d3-ref' }, el('thead', null, el('tr', null, ['Punt', 'x', 'y', 'z'].map(function (x, i) { return el('th', { class: i ? 'getal' : '' }, x); }))),
+        el('tbody', null, m.referenties.map(function (r) { return el('tr', null, el('td', null, r.naam), el('td', { class: 'getal' }, getal(r.x)), el('td', { class: 'getal' }, getal(r.y)), el('td', { class: 'getal' }, getal(r.z))); })))));
+      info.push(el('p', { class: 'zacht klein' }, 'Nulpunt: ' + (m.nulpunt.gekozen ? 'zelf gekozen' : 'het eerste punt van de eerste koppellijn') + ' in ' + m.nulpunt.tekening + '. x naar rechts, y diep (naar boven in de plattegrond), z omhoog. Het exportbestand (Export opmeting) bevat dit model.'));
+      setTimeout(function () { if (S.d3) S.d3.weg(); S.d3 = DrieD(vak, z, res); }, 0);
+    }
+    return [kop('3D', p.werknummer, '#/p/' + p.id), el('div', { class: 'inhoud breed d3-scherm' },
+      el('div', { class: 'kruimel' }, el('a', { href: '#/' }, 'Projecten'), ' / ', el('a', { href: '#/p/' + p.id }, p.werknummer), ' / 3D'),
+      el('div', { class: 'rij tussen' }, el('h1', null, '3D · ' + p.werknummer), knoppen), m ? vak : null, info)];
+  }
+  /** Het 3D-tekenvlak: de plattegrond plat, de gevels rechtop op hun lijn, de kozijnen erop. Loodrecht (geen perspectief): een gevelvlak wordt een parallellogram,
+      dus de geveltekening past erop met een gewone transformatie. Draaien (slepen), zoomen (wiel, twee vingers), schuiven (Shift/rechts), klikken = invulblad. */
+  function DrieD(houder, z, res) {
+    var m = res.model, cv = el('canvas', { 'aria-label': '3D-weergave van de gevels en kozijnen' }), ctx = cv.getContext('2d');
+    houder.appendChild(cv);
+    var dpr = window.devicePixelRatio || 1, W = 0, H = 0, weg = false, hits = [], wacht = false;
+    var st = S.d3staat && S.d3staat.pid === S.projId ? S.d3staat : { pid: S.projId, draai: KP.STANDEN.schuin[0], hoogte: KP.STANDEN.schuin[1], S: 0, c: null };
+    S.d3staat = st;
+    var tk = {}, kzm = {}; z.tekeningen.forEach(function (t) { tk[t.id] = t; }); z.kozijnen.forEach(function (k) { kzm[k.id] = k; });
+    var beelden = {};
+    // de onderdelen van de scène
+    var vloeren = [], panelen = [], platKz = [], gezien = {};
+    m.gevels.forEach(function (g) {
+      var tp = g.P.tp, sp = m.platSchaal[tp.id];
+      if (gezien[tp.id] || !sp) return; gezien[tp.id] = 1;
+      vloeren.push({ t: tp, f: function (x, y) { return [(x - m.n0[0]) * sp.x, (m.n0[1] - y) * sp.y, 0]; } });
+    });
+    m.gevels.forEach(function (g) {
+      var P = g.P, tg = P.tg, zt = P.peil + P.v0 * P.sy, zb = P.peil + (P.v0 - tg.h) * P.sy;
+      for (var i = 0; i < P.pts.length - 1; i++) {
+        var A = P.pts[i], B = P.pts[i + 1], len = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1;
+        panelen.push({ P: P, t: tg, i: i, ua: P.u0 + P.cum[i] / P.L * P.du, ub: P.u0 + P.cum[i + 1] / P.L * P.du, A: A, B: B, zt: zt, zb: zb, n: [(B[1] - A[1]) / len, -(B[0] - A[0]) / len, 0], kz: [] });
+      }
+    });
+    Object.keys(m.kozijnen).forEach(function (kid) {
+      var pk = m.kozijnen[kid], k = kzm[kid];
+      if (!k) return;
+      if (pk._omtrek && pk.koppel) {
+        var P = m.perNr[pk.koppel.toLowerCase()], K = V.romp(V.geoVan(k)), sMid = (((K[0] + K[2]) / 2) - P.u0) / P.du * P.L, deel = KP.opLijn(P, sMid).deel;
+        var bu = [pk._r[1], -pk._r[0]], pts = pk._omtrek.map(function (q) { return [q[0] + bu[0] * 30, q[1] + bu[1] * 30, q[2]]; });
+        var pn = panelen.filter(function (x) { return x.P === P && x.i === deel; })[0];
+        if (pn) pn.kz.push({ k: k, pts: pts });
+      } else platKz.push({ k: k, pts: pk.hoekpunten });
+    });
+    var proj = KP.kijk(st.draai, st.hoogte);
+    function assen() { var a = st.draai * Math.PI / 180, b = st.hoogte * Math.PI / 180; return { ex: [Math.cos(a), -Math.sin(a), 0], ey: [Math.sin(a) * Math.sin(b), Math.cos(a) * Math.sin(b), Math.cos(b)] }; }
+    function sc(q) { var r = proj(q), c = proj(st.c); return [W / 2 + (r[0] - c[0]) * st.S, H / 2 - (r[1] - c[1]) * st.S, r[2]]; }
+    function allePunten() {
+      var l = [];
+      vloeren.forEach(function (v) { [[0, 0], [v.t.w, 0], [v.t.w, v.t.h], [0, v.t.h]].forEach(function (q) { l.push(v.f(q[0], q[1])); }); });
+      panelen.forEach(function (pn) { l.push([pn.A[0], pn.A[1], pn.zt], [pn.A[0], pn.A[1], pn.zb], [pn.B[0], pn.B[1], pn.zt], [pn.B[0], pn.B[1], pn.zb]); });
+      return l;
+    }
+    function passend() {
+      var l = allePunten(), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+      l.forEach(function (q) { for (var i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], q[i]); hi[i] = Math.max(hi[i], q[i]); } });
+      st.c = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
+      var c = proj(st.c), bx = 0, by = 0;
+      l.forEach(function (q) { var r = proj(q); bx = Math.max(bx, Math.abs(r[0] - c[0])); by = Math.max(by, Math.abs(r[1] - c[1])); });
+      st.S = Math.min((W - 30) / (2 * bx || 1), (H - 30) / (2 * by || 1));
+    }
+    function maat() { var r = houder.getBoundingClientRect(); W = Math.max(50, r.width); H = Math.max(50, r.height); cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    function pad(pts) { ctx.beginPath(); pts.forEach(function (q, i) { if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }); ctx.closePath(); }
+    /** Een tekening op een vlak: f = tekeningpunt naar wereldpunt (lineair), hoek = de omtrek op het scherm (clip). */
+    function textuur(t, f, hoek, alfa) {
+      var b = beelden[t.id];
+      var s0 = sc(f(0, 0)), sx = sc(f(1, 0)), sy = sc(f(0, 1));
+      var a1 = sx[0] - s0[0], b1 = sx[1] - s0[1], c1 = sy[0] - s0[0], d1 = sy[1] - s0[1], det = a1 * d1 - b1 * c1;
+      ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); pad(hoek);
+      ctx.globalAlpha = alfa; ctx.fillStyle = '#fff'; ctx.fill();
+      if (b && S.d3tek && Math.abs(det) > 1e-9) {
+        ctx.clip();
+        ctx.setTransform(dpr * a1, dpr * b1, dpr * c1, dpr * d1, dpr * s0[0], dpr * s0[1]);
+        if (b.img) ctx.drawImage(b.img, 0, 0, t.w, t.h);
+        else if (b.vec) tekenVector(ctx, b.vec, Math.sqrt(Math.abs(det)), true);
+      }
+      ctx.restore();
+    }
+    function kozijn(x) {
+      var k = x.k, sp = x.pts.map(sc);
+      if (sp.length < 2) return;
+      ctx.beginPath(); sp.forEach(function (q, i) { if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); });
+      if (sp.length > 2) { ctx.closePath(); ctx.fillStyle = KLEUR_VLAK[k.status] || 'rgba(0,0,0,.1)'; ctx.fill(); }
+      ctx.lineWidth = sp.length > 2 ? 2 : 5; ctx.strokeStyle = KLEUR[k.status] || '#333'; ctx.stroke();
+      var c = [0, 0]; sp.forEach(function (q) { c[0] += q[0] / sp.length; c[1] += q[1] / sp.length; });
+      hits.push({ k: k, poly: sp.length > 2 ? sp : null, c: c });
+      ctx.font = '600 11px "Segoe UI", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      var tx = (k.status === 'groen' ? '✓ ' : '') + k.merk, w = ctx.measureText(tx).width + 8;
+      ctx.fillStyle = k.status === 'groen' ? '#2e7d4f' : 'rgba(255,255,255,.9)'; ctx.fillRect(c[0] - w / 2, c[1] - 8, w, 16);
+      ctx.strokeStyle = KLEUR[k.status] || '#333'; ctx.lineWidth = 1; ctx.strokeRect(c[0] - w / 2 + .5, c[1] - 7.5, w - 1, 15);
+      ctx.fillStyle = k.status === 'groen' ? '#fff' : '#121212'; ctx.fillText(tx, c[0], c[1] + .5);
+    }
+    function teken() {
+      if (weg) return;
+      proj = KP.kijk(st.draai, st.hoogte);
+      if (!st.S || !st.c || Math.abs((st.W || 0) - W) > 40) { passend(); st.W = W; }   // nieuw, of een ander scherm (bv. telefoon): passend maken
+      hits = [];
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = cssKleur('--doek', '#ecebe8'); ctx.fillRect(0, 0, cv.width, cv.height);
+      // de plattegrond plat op de grond
+      vloeren.forEach(function (v) {
+        var hoek = [[0, 0], [v.t.w, 0], [v.t.w, v.t.h], [0, v.t.h]].map(function (q) { return sc(v.f(q[0], q[1])); });
+        textuur(v.t, v.f, hoek, 0.9);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0); pad(hoek); ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(0,0,0,.25)'; ctx.stroke();
+      });
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      platKz.forEach(kozijn);
+      // de koppellijnen op de grond
+      m.gevels.forEach(function (g) { var s = g.P.pts.map(function (q) { return sc([q[0], q[1], g.P.peil]); }); ctx.beginPath(); s.forEach(function (q, i) { if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }); ctx.lineWidth = 3; ctx.strokeStyle = KP_KLEUR; ctx.stroke(); });
+      // de gevels: van ver naar dichtbij; de kozijnen op de kant die naar je toe staat erna, anders ervoor
+      var n0 = proj([0, 0, 0])[2];
+      panelen.map(function (pn) { return { pn: pn, d: proj([(pn.A[0] + pn.B[0]) / 2, (pn.A[1] + pn.B[1]) / 2, (pn.zt + pn.zb) / 2])[2] }; }).sort(function (a, b) { return b.d - a.d; }).forEach(function (x) {
+        var pn = x.pn, voor = proj(pn.n)[2] - n0 < 0, P = pn.P, ua = pn.ua, ub = pn.ub;
+        function f(u, v) { var a = (u - ua) / ((ub - ua) || 1); return [pn.A[0] + a * (pn.B[0] - pn.A[0]), pn.A[1] + a * (pn.B[1] - pn.A[1]), P.peil + (P.v0 - v) * P.sy]; }
+        var hoek = [sc(f(ua, 0)), sc(f(ub, 0)), sc(f(ub, pn.t.h)), sc(f(ua, pn.t.h))];
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        if (!voor) pn.kz.forEach(kozijn);
+        textuur(pn.t, f, hoek, voor ? 0.95 : 0.8);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0); pad(hoek); ctx.lineWidth = 1.2; ctx.strokeStyle = 'rgba(40,40,40,.55)'; ctx.stroke();
+        if (voor) pn.kz.forEach(kozijn);
+      });
+      // de referentiepunten
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.font = '600 10px "Segoe UI", system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      m.referenties.forEach(function (r, i) {
+        var q = sc([r.x, r.y, r.z]), nul = i === 0;
+        ctx.beginPath(); ctx.arc(q[0], q[1], nul ? 6 : 4, 0, 2 * Math.PI); ctx.fillStyle = nul ? '#c62828' : KP_KLEUR; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = '#fff'; ctx.stroke();
+        var tx = r.naam + ' (' + getal(r.x) + ', ' + getal(r.y) + ', ' + getal(r.z) + ')', w = ctx.measureText(tx).width + 6;
+        ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.fillRect(q[0] + 7, q[1] - 7, w, 14);
+        ctx.fillStyle = nul ? '#c62828' : '#4a2560'; ctx.fillText(tx, q[0] + 10, q[1]);
+      });
+      // de assen linksonder
+      var as = [[[1, 0, 0], 'x', '#c62828'], [[0, 1, 0], 'y', '#2e7d4f'], [[0, 0, 1], 'z', '#1f5fa8']], o0 = [36, H - 30], pr0 = proj([0, 0, 0]);
+      as.forEach(function (a) { var r = proj(a[0]), dx = (r[0] - pr0[0]) * 24, dy = -(r[1] - pr0[1]) * 24; ctx.beginPath(); ctx.moveTo(o0[0], o0[1]); ctx.lineTo(o0[0] + dx, o0[1] + dy); ctx.lineWidth = 2; ctx.strokeStyle = a[2]; ctx.stroke(); ctx.fillStyle = a[2]; ctx.fillText(a[1], o0[0] + dx * 1.2 - 3, o0[1] + dy * 1.2); });
+    }
+    function vraag() { if (wacht) return; wacht = true; (window.requestAnimationFrame || setTimeout)(function () { wacht = false; teken(); }); }
+    function raak(x, y) {
+      for (var i = hits.length - 1; i >= 0; i--) {
+        var h = hits[i];
+        if (h.poly ? inVeelhoek(x, y, h.poly) : Math.hypot(h.c[0] - x, h.c[1] - y) < 14) return h.k;
+      }
+      return null;
+    }
+    // bediening
+    var wijs = {}, start = null, knijp = null, bewogen = false;
+    function pos(e) { var r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+    function schuif(dx, dy) { var a = assen(); st.c = [st.c[0] - (a.ex[0] * dx - a.ey[0] * dy) / st.S, st.c[1] - (a.ex[1] * dx - a.ey[1] * dy) / st.S, st.c[2] - (a.ex[2] * dx - a.ey[2] * dy) / st.S]; }
+    function zoom(f, x, y) { var dx = x - W / 2, dy = y - H / 2; schuif(-dx, -dy); st.S = Math.max(1e-5, Math.min(st.S * f, 50)); schuif(dx, dy); vraag(); }
+    cv.addEventListener('pointerdown', function (e) {
+      var p = pos(e); cv.setPointerCapture && cv.setPointerCapture(e.pointerId); wijs[e.pointerId] = p;
+      var ids = Object.keys(wijs);
+      if (ids.length === 1) { start = { x: p[0], y: p[1], draai: st.draai, hoogte: st.hoogte, c: st.c.slice(), schuif: e.shiftKey || e.button === 1 || e.button === 2 }; bewogen = false; }
+      if (ids.length === 2) { var a = wijs[ids[0]], b = wijs[ids[1]]; knijp = { d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, m: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], S: st.S, c: st.c.slice() }; bewogen = true; }
+    });
+    cv.addEventListener('pointermove', function (e) {
+      if (!wijs[e.pointerId]) return;
+      var p = pos(e); wijs[e.pointerId] = p;
+      var ids = Object.keys(wijs);
+      if (ids.length >= 2 && knijp) {
+        var a = wijs[ids[0]], b = wijs[ids[1]], d = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, mm = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        st.c = knijp.c.slice(); st.S = knijp.S;
+        schuif(mm[0] - knijp.m[0], mm[1] - knijp.m[1]);
+        zoom(d / knijp.d, mm[0], mm[1]); return;
+      }
+      if (!start) return;
+      var dx = p[0] - start.x, dy = p[1] - start.y;
+      if (!bewogen && Math.abs(dx) + Math.abs(dy) > 5) bewogen = true;
+      if (!bewogen) return;
+      if (start.schuif) { st.c = start.c.slice(); schuif(dx, dy); }
+      else { st.draai = start.draai - dx * 0.4; st.hoogte = Math.max(-5, Math.min(90, start.hoogte + dy * 0.35)); }
+      vraag();
+    });
+    function op(e) {
+      var p = pos(e), was = Object.keys(wijs).length;
+      delete wijs[e.pointerId];
+      if (Object.keys(wijs).length < 2) knijp = null;
+      if (was === 1 && start && !bewogen && e.type === 'pointerup') { var k = raak(p[0], p[1]); if (k) ga('#/p/' + S.projId + '/k/' + k.id); }
+      if (!Object.keys(wijs).length) start = null;
+      else { var r = wijs[Object.keys(wijs)[0]]; start = { x: r[0], y: r[1], draai: st.draai, hoogte: st.hoogte, c: st.c.slice(), schuif: false }; bewogen = true; }
+    }
+    cv.addEventListener('pointerup', op);
+    cv.addEventListener('pointercancel', op);
+    cv.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    cv.addEventListener('wheel', function (e) { e.preventDefault(); var p = pos(e); zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15, p[0], p[1]); }, { passive: false });
+    function grootte() { maat(); teken(); }
+    window.addEventListener('resize', grootte);
+    maat();
+    teken();
+    // de tekeningen inladen (beeld of lijnen)
+    var nodig = {}; vloeren.forEach(function (v) { nodig[v.t.id] = v.t; }); panelen.forEach(function (pn) { nodig[pn.t.id] = pn.t; });
+    Object.keys(nodig).forEach(function (id) {
+      var t = nodig[id];
+      if (t.vector) haalVector(t.vector).then(function (v) { beelden[id] = { vec: v }; vraag(); }, function () { });
+      else if (t.beeld) haalUrl(t.beeld).then(function (u) { var img = new Image(); img.onload = function () { beelden[id] = { img: img }; vraag(); }; img.src = u; }, function () { });
+    });
+    return {
+      teken: teken, staat: st,
+      stand: function (n) { var x = KP.STANDEN[n] || KP.STANDEN.schuin; st.draai = x[0]; st.hoogte = x[1]; proj = KP.kijk(st.draai, st.hoogte); passend(); teken(); },
+      passend: function () { proj = KP.kijk(st.draai, st.hoogte); passend(); teken(); },
+      hits: function () { return hits; }, scherm: function (q) { return sc(q); }, geladen: function () { return Object.keys(beelden).length; },
+      weg: function () { weg = true; window.removeEventListener('resize', grootte); }
+    };
   }
   function getalD(x) { return Number(x).toLocaleString('nl-NL', { maximumFractionDigits: x < 1 ? 3 : 2 }); }
   /** De vorm en de indeling in een paar woorden. */
@@ -1927,18 +2426,24 @@
     if (!ingevuld && (!o.positie || o.tek)) { doeHet(); return; }
     bevestig('Lijn weghalen', o.soort + ' weghalen? Ingevulde maten van deze lijn blijven bewaard, maar tellen niet meer mee.', 'Weghalen').then(function (ja) { if (ja) doeHet(); });
   }
+  /** 0.8 wens 27: de vullingen in categorieen onder elkaar (Vast, Enkel raam, Dubbel raam, Enkele deur, Dubbele deur), elke categorie met zijn naam ervoor. */
+  function vulKiezer(keuze, metGeen, zet) {
+    return el('div', { class: 'vul-groepen' }, V.VULGROEPEN.map(function (g) {
+      return el('div', { class: 'vul-groep' }, el('div', { class: 'vul-groep-naam' }, g.naam),
+        el('div', { class: 'keuzes' }, g.items.filter(function (i) { return metGeen || i[0] !== 'Geen'; }).map(function (i) {
+          return el('button', { type: 'button', class: i[0] === keuze ? 'aan' : '', 'data-vulling': i[0], title: i[0] === 'Geen' ? 'Vulling weghalen' : i[0], onclick: function () { zet(i[0]); } }, i[1]);
+        })));
+    }));
+  }
   /** Vakvulling: kiezen wat er in het vak zit. */
   function vakDialoog(k, I, vi, spiegel) {
     var vak = I.vakken[vi];
     if (!vak) return;
     var nu = vak.vulling, keuze = nu ? (spiegel ? V.spiegelNaam(nu.vulling) : nu.vulling) : 'Vast glas';   // vanuit binnen: links en rechts zoals je ze ziet
-    var rij = el('div', { class: 'keuzes vul-keuzes' });
-    function vul() {
-      rij.textContent = '';
-      V.VULLINGEN.concat(['Geen']).forEach(function (s) { rij.appendChild(el('button', { type: 'button', class: s === keuze ? 'aan' : '', onclick: function () { keuze = s; vul(); } }, s === 'Geen' ? 'Geen (weghalen)' : s)); });
-    }
+    var rij = el('div', { class: 'vul-keuzes' });
+    function vul() { rij.textContent = ''; rij.appendChild(vulKiezer(keuze, true, function (s) { keuze = s; vul(); })); }
     vul();
-    dialoog('Vakvulling ' + k.merk + ' · vak ' + (vi + 1) + ' van ' + I.vakken.length + (spiegel ? ' (vanuit binnen)' : ''), [el('p', { class: 'zacht' }, 'Wat zit er in dit vak? Links/rechts = de kant van de scharnieren (de punt van het teken)' + (spiegel ? ', zoals je het vanuit binnen ziet.' : '.')), rij],
+    dialoog('Vakvulling ' + k.merk + ' · vak ' + (vi + 1) + ' van ' + I.vakken.length + (spiegel ? ' (vanuit binnen)' : ''), [el('p', { class: 'zacht klein' }, 'L en R = de kant van de scharnieren (de punt van het teken); bij een dubbel raam of dubbele deur: de kant van de loopvleugel' + (spiegel ? '. Zoals je het vanuit binnen ziet.' : '.')), rij],
       [{ tekst: 'Annuleren', waarde: null }, { tekst: 'Opslaan', klasse: 'hoofd', waarde: 'ok' }]).then(function (ok) {
         if (!ok) return;
         if (spiegel) keuze = V.spiegelNaam(keuze);   // opgeslagen wordt vanuit buiten
@@ -2061,9 +2566,11 @@
   }
   function tekeningMenu(t, p) {
     var naam = el('input', { type: 'text', value: t.naam, maxlength: 80 }), gebruik = t.gebruik === 'plattegrond' ? 'plattegrond' : 'gevel', gk = el('div', { class: 'keuzes' });
+    var knr = el('input', { type: 'text', value: (t.kp && t.kp.nr) || '', maxlength: 12, placeholder: 'bv. 1 of 5a', 'aria-label': 'Koppelnummer' });   // 0.8
     var vulG = function () { gk.textContent = ''; [['gevel', 'Gevel (aanzicht)'], ['plattegrond', 'Plattegrond (bovenaanzicht)']].forEach(function (x) { gk.appendChild(el('button', { type: 'button', class: gebruik === x[0] ? 'aan' : '', onclick: function () { gebruik = x[0]; vulG(); } }, x[1])); }); };
     vulG();
     dialoog('Tekening', [el('label', { class: 'veld' }, el('span', null, 'Naam'), naam), el('div', null, el('div', { class: 'zacht klein' }, 'Soort tekening'), gk),
+      gebruik === 'gevel' ? el('label', { class: 'veld' }, el('span', null, 'Koppelnummer (de lijn in de plattegrond met hetzelfde nummer)'), knr) : null,
       t.bron ? el('button', { class: 'knop klein', type: 'button', onclick: function () { haalBlob(t.bron).then(function (b) { bewaarAls(b, t.naam + (/\.png$/.test(t.bron) ? '.png' : /\.jpg$/.test(t.bron) ? '.jpg' : '.dxf')); }, function (e) { toast(e.message, 'fout'); }); } }, 'Het ingeladen bestand opslaan') : null],
       [{
         tekst: 'Verwijderen', klasse: 'gevaar', actie: function () {
@@ -2074,7 +2581,10 @@
         }
       }, { tekst: 'Annuleren', waarde: null }, {
         tekst: 'Opslaan', klasse: 'hoofd', actie: function () {
-          return doe('/api/k/tekeningnaam', { id: t.id, naam: naam.value, gebruik: gebruik }, 'Opgeslagen.').then(function () { return laadProject(p.id); }).then(function () { render(true); });
+          var nr = knr.value.trim(), oud = (t.kp && t.kp.nr) || '';
+          return doe('/api/k/tekeningnaam', { id: t.id, naam: naam.value, gebruik: gebruik }, 'Opgeslagen.')
+            .then(function () { return gebruik === 'gevel' && t.gebruik !== 'plattegrond' && nr !== oud ? doe('/api/k/koppel', { id: t.id, nr: nr }) : null; })
+            .then(function () { return laadProject(p.id); }).then(function () { render(true); });
         }
       }]);
   }
@@ -2423,6 +2933,50 @@
       });
     });
 
+    // ---- 0.8 wens 26: de middenmaten op een dunne hartlijn door het kozijn: breedte midden (liggend) en hoogte midden (staand), per set,
+    //      met het maatvakje in het grootste stuk tussen de TS-en / TO's, niet op een TO, TS of de naam van een vulling
+    (function () {
+      function vrij(l, w, marge) { return l.every(function (y) { return Math.abs(y - w) > marge; }); }
+      var TO = segs.filter(function (s) { return s.soort === 'TO'; }), TS = segs.filter(function (s) { return s.soort === 'TS'; });
+      var labY = vakL.filter(function (vk) { return vk.vulling; }).map(function (vk) { return Y(vk.kader[3]) - 9; });
+      var hBoven = k.vorm === 'rond' ? 0 : vTop;   // een boog bovenop: de hoogte midden tot de aanzet, zoals links en rechts (VRAGEN); rond: over de hele hoogte
+      function tick(x, y) { lijn(gMaat, x - 4, y + 4, x + 4, y - 4, { stroke: 'currentColor', 'stroke-width': 1.4 }); }
+      sets.forEach(function (set, si) {
+        var kl = K[set], keys = window.Maten.middenSleutels(set), i, j;   // (M is hier de marge)
+        // breedte midden: een liggende hartlijn
+        var basis = (hBoven + 1) / 2, kand = [0, 0.1, -0.1, 0.18, -0.18, 0.26, -0.26], v = null, toY = TO.map(function (s) { return Y(s.y1); });
+        for (i = 0; i < kand.length && v === null; i++) {
+          var vv = basis + kand[i] + si * 34 / DH;
+          if (vv <= hBoven + 0.03 || vv >= 0.97) continue;
+          if (vrij(toY, Y(vv), BD / 2 + 6) && vrij(labY, Y(vv), BD / 2 + 2)) v = vv;
+        }
+        if (v === null) v = Math.min(0.9, basis + si * 34 / DH);
+        var uu = snijU(cl(v)), xa = X(uu[0]), xb = X(uu[1]), py = Y(v);
+        var gh = svgA('g', { class: 'hartlijn', color: kl });
+        gMaat.appendChild(gh);
+        lijn(gh, xa + 3, py, xb - 3, py, { stroke: kl, 'stroke-width': 0.9, 'stroke-dasharray': '7 3 1.5 3' });
+        lijn(gh, xa + 3 - 4, py + 4, xa + 3 + 4, py - 4, { stroke: kl, 'stroke-width': 1.4 }); lijn(gh, xb - 3 - 4, py + 4, xb - 3 + 4, py - 4, { stroke: kl, 'stroke-width': 1.4 });
+        var xs = [xa, xb].concat(TS.filter(function (s) { return Math.min(s.y1, s.y2) < v && Math.max(s.y1, s.y2) > v; }).map(function (s) { return X(s.x1); })).sort(function (a, b) { return a - b; }), best = [xa, xb], bl = -1;
+        for (j = 0; j + 1 < xs.length; j++) if (xs[j + 1] - xs[j] > bl) { bl = xs[j + 1] - xs[j]; best = [xs[j], xs[j + 1]]; }
+        maatVak(keys[0], (best[0] + best[1]) / 2, py, false, kl);
+        // hoogte midden: een staande hartlijn
+        var ub = 0.5, kandU = [0, 0.08, -0.08, 0.16, -0.16, 0.24, -0.24], u = null, tsX = TS.map(function (s) { return X(s.x1); });
+        for (i = 0; i < kandU.length && u === null; i++) {
+          var cu = ub + kandU[i] + si * 34 / DW;
+          if (cu <= 0.04 || cu >= 0.96) continue;
+          if (vrij(tsX, X(cu), BD / 2 + 6)) u = cu;
+        }
+        if (u === null) u = Math.min(0.9, ub + si * 34 / DW);
+        var vv2 = snijV(cl(u)), ya = Y(Math.max(vv2[0], k.vorm === 'rond' ? vv2[0] : hBoven)), yb = Y(vv2[1]), px = X(u);
+        lijn(gh, px, ya + 3, px, yb - 3, { stroke: kl, 'stroke-width': 0.9, 'stroke-dasharray': '7 3 1.5 3' });
+        lijn(gh, px - 4, ya + 3 + 4, px + 4, ya + 3 - 4, { stroke: kl, 'stroke-width': 1.4 }); lijn(gh, px - 4, yb - 3 + 4, px + 4, yb - 3 - 4, { stroke: kl, 'stroke-width': 1.4 });
+        var ys = [ya, yb].concat(TO.filter(function (s) { return Math.min(s.x1, s.x2) < u && Math.max(s.x1, s.x2) > u; }).map(function (s) { return Y(s.y1); }), [py]).sort(function (a, b) { return a - b; }), bv = [ya, yb], bvl = -1;
+        for (j = 0; j + 1 < ys.length; j++) if (ys[j + 1] - ys[j] > bvl) { bvl = ys[j + 1] - ys[j]; bv = [ys[j], ys[j + 1]]; }
+        var cy = (bv[0] + bv[1]) / 2;
+        if (!vrij(labY, cy, BL / 2)) cy = Math.max(bv[0] + BL / 2 + 2, cy - BL / 2 - 4);
+        maatVak(keys[1], px, cy, true, kl);
+      });
+    })();
     // ---- 0.5 wens 20: de kruismaten (twee diagonalen met elk een maatvak), per vak of over het hele kozijn
     k.onderdelen.filter(function (o) { return o.soort === 'Kruismaat'; }).forEach(function (o) {
       var heelK = !(o.vx !== undefined && o.vx !== '' && isFinite(Number(o.vx))), r;
@@ -2459,7 +3013,7 @@
     if (S.setKeuze) return S.setKeuze;
     var t = null;
     try { t = localStorage.getItem(SETKEUZE); } catch (e) { }
-    S.setKeuze = t === 'bi' || t === 'bu' || t === 'beide' ? t : smal() ? 'bi' : 'beide';   // [A] telefoon: een set tegelijk; pc: beide
+    S.setKeuze = 'bi';   // 0.8 wens 26: het blad opent altijd op Binnen sponning (de keuze Buiten sponning / Beide blijft, tot een ander kozijn of scherm)
     return S.setKeuze;
   }
   function huidigeSets() { var t = setKeuze(); return t === 'beide' ? ['bi', 'bu'] : [t]; }
@@ -2481,7 +3035,8 @@
     var scheef = r.diagVerschil !== '' && r.diagVerschil > 10;
     return el('div', { class: 'controle' },
       el('table', null, el('thead', null, el('tr', null, el('th', null, 'Controle (mm)'), el('th', { class: 'bi' }, 'Binnen sp.'), el('th', { class: 'bu' }, 'Buiten sp.'))),
-        el('tbody', null, rij('Kleinste breedte', 'kleinsteB'), rij('Kleinste hoogte', 'kleinsteH'), rij('Verschil links - rechts', 'verschilLR', 10), rij('Verschil boven - onder', 'verschilBO', 10))),
+        el('tbody', null, rij('Kleinste breedte', 'kleinsteB'), rij('Kleinste hoogte', 'kleinsteH'), rij('Verschil links - rechts', 'verschilLR', 10), rij('Verschil boven - onder', 'verschilBO', 10),
+          rij('Breedtes: grootste verschil (3)', 'verschilB3', 10), rij('Hoogtes: grootste verschil (3)', 'verschilH3', 10))),
       el('div', { class: scheef ? 'let-op' : '' }, 'Verschil diagonalen ', el('b', null, r.diagVerschil === '' ? '–' : getal(r.diagVerschil) + ' mm'), scheef ? ' (scheef?)' : ''),
       r.ketting.map(function (t) { return el('div', { class: 'let-op' }, 'Telt niet op: ' + t); }),
       kruisRegels(k).map(function (t) { return el('div', { class: 'kruis-regel' + (t.let ? ' let-op' : '') }, t.tekst); }),
@@ -2524,7 +3079,7 @@
   }
   /** De losse maten naast de tekening: breedte en hoogte midden, de diagonalen, de roosters. */
   function chipSleutels(k) {
-    var r = [['b_midden', 'B midden'], ['h_midden', 'H midden'], ['diag_1', 'Diag 1 ⟋'], ['diag_2', 'Diag 2 ⟍']];
+    var r = [['diag_1', 'Diag 1 ⟋'], ['diag_2', 'Diag 2 ⟍']];   // 0.8 wens 26: B midden en H midden staan nu in de tekening
     k.onderdelen.filter(function (o) { return o.soort === 'Ronding/boog' && o.boogsoort === 'in'; }).forEach(function (o) { r.push(['o.' + o.id + '.pijl', 'Boog pijl binnen'], ['o.' + o.id + '.bu_pijl', 'Boog pijl buiten']); });
     k.onderdelen.filter(function (o) { return o.soort === 'Ventilatierooster'; }).forEach(function (o, i, l) {
       var n = l.length > 1 ? ' ' + (i + 1) : '';
@@ -3284,8 +3839,8 @@
     function vulP() { pk.textContent = ''; V.ROOSTERPLEKKEN.forEach(function (x) { pk.appendChild(el('button', { type: 'button', class: plek === x ? 'aan' : '', 'data-plek': x, onclick: function () { plek = x; vulP(); } }, V.ROOSTERNAAM[x].charAt(0).toUpperCase() + V.ROOSTERNAAM[x].substring(1))); }); }
     vulP();
     if (soort === 'Vulling') {   // de vulling van een vak wijzigen (ook op de bouw: wat er echt zit); vanuit binnen: links en rechts zoals je ze ziet
-      var keuze = o ? o.vulling : 'Vast glas', rij = el('div', { class: 'keuzes vul-keuzes' });
-      var vulV = function () { rij.textContent = ''; V.VULLINGEN.forEach(function (s) { rij.appendChild(el('button', { type: 'button', class: s === keuze ? 'aan' : '', onclick: function () { keuze = s; vulV(); } }, s)); }); };
+      var keuze = o ? o.vulling : 'Vast glas', rij = el('div', { class: 'vul-keuzes' });
+      var vulV = function () { rij.textContent = ''; rij.appendChild(el('p', { class: 'zacht klein' }, 'L en R = de kant van de scharnieren; bij een dubbel raam of dubbele deur: de loopvleugel.')); rij.appendChild(vulKiezer(keuze, false, function (s) { keuze = s; vulV(); })); };   // 0.8 wens 27
       vulV();
       var opmV = el('input', { type: 'text', maxlength: 300, value: o ? o.opm : '', placeholder: 'bv. met hor' });
       dialoog('Vakvulling ' + k.merk + vanZijde, [rij, el('label', { class: 'veld' }, el('span', null, 'Opmerking'), opmV)], [{ tekst: 'Annuleren', waarde: null }, {

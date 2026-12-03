@@ -1,0 +1,341 @@
+/* Inmeten 0.8 - gevels en plattegronden koppelen, het xyz-model en de 3D-projectie: rekenwerk zonder scherm (gebruikt door opslag.js, opmeting.js, app.js en de toets).
+
+   Het idee: in de plattegrond trek je per gevel een lijn langs die gevel, van links naar rechts zoals je er van buiten voor staat.
+   In de gevel trek je een liggende lijn tussen dezelfde twee punten. Die twee lijnen hebben hetzelfde koppelnummer.
+   Daarmee weet de app waar de gevel staat, welke kant buiten is, hoe breed hij is en op welke hoogte de lijn ligt; elk kozijn krijgt een plek in x, y en z.
+
+   Gegevens (in de tekening, register 'kp', met een eigen versie zoals 'vv' bij een kozijn; v, n, t en hist zijn velden van de opslag):
+   - gevel:       kp = { nr: '5', lijnen: [{ nr: '5', p1: [u, v], p2: [u, v], hoogte: 0 }] }   p1 links (kleinste u), liggend (p1.v = p2.v), hoogte = peil in mm
+   - plattegrond: kp = { lijnen: [{ nr: '5', punten: [[x, y], ...] }], nulpunt: [x, y] of null }  volgorde = van links naar rechts gezien van buiten
+   Assen van het model: x naar rechts, y diep (naar boven in de plattegrond), z omhoog; mm; nulpunt = (0, 0, 0). De tekening heeft y omlaag. */
+'use strict';
+(function () {
+  var RE_NR = /^[A-Za-z0-9][A-Za-z0-9\-_.]{0,11}$/;
+  var MAX_LIJNEN = 40, MAX_PUNTEN = 60, GRENS_PCT = 2;
+  var EPS = 1e-9;
+
+  function Fout(tekst) { var e = new Error(tekst); e.status = 400; e.gebruiker = true; return e; }
+  function V() { return window.Vorm; }
+  function O() { return window.Opmeting; }
+  function kloon(x) { return x === undefined ? undefined : JSON.parse(JSON.stringify(x)); }
+  function rond(x, n) { var f = Math.pow(10, n || 0); return Math.round(x * f) / f; }
+  function mm(x) { return Math.round(x); }
+  function meter(x) { return (x / 1000).toLocaleString('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function nrVan(s) { s = String(s === undefined || s === null ? '' : s).trim(); return RE_NR.test(s) ? s : ''; }
+  function isNr(s) { return RE_NR.test(String(s || '')); }
+
+  // ------------------------------------------------------------------ nakijken (uit het scherm: streng, met een melding; uit een bestand: wat niet klopt gaat eruit)
+  function punt(p, w, h) {
+    if (!Array.isArray(p) || p.length < 2) return null;
+    var x = Number(p[0]), y = Number(p[1]);
+    if (!isFinite(x) || !isFinite(y)) return null;
+    w = w > 0 ? w : 1e6; h = h > 0 ? h : 1e6;
+    return [rond(Math.max(-w, Math.min(2 * w, x)), 2), rond(Math.max(-h, Math.min(2 * h, y)), 2)];
+  }
+  /** De koppeling van een tekening nakijken. gebruik: 'gevel' of 'plattegrond'. streng = uit het scherm (fout = melding), anders stil overslaan. Geeft een schone kp (zonder versievelden). */
+  function controleerKp(kp, gebruik, w, h, streng) {
+    function mis(tekst) { if (streng) throw Fout(tekst); return null; }
+    if (!kp || typeof kp !== 'object') return null;
+    var plat = gebruik === 'plattegrond', r = { nr: '', lijnen: [], nulpunt: null }, gezien = {};
+    if (!plat && kp.nr !== undefined && kp.nr !== null && String(kp.nr).trim() !== '') {
+      r.nr = nrVan(kp.nr);
+      if (!r.nr) mis('Een koppelnummer is kort: letters en cijfers (hooguit 12 tekens), bv. 5 of 5a.');
+    }
+    (Array.isArray(kp.lijnen) ? kp.lijnen : []).slice(0, MAX_LIJNEN + (streng ? 1 : 0)).forEach(function (l) {
+      if (!l || typeof l !== 'object') return;
+      if (r.lijnen.length >= MAX_LIJNEN) { mis('Hooguit ' + MAX_LIJNEN + ' koppellijnen per tekening.'); return; }
+      var nr = nrVan(l.nr);
+      if (!nr) { mis('Geef de koppellijn een nummer: letters en cijfers (hooguit 12 tekens), bv. 5 of 5a.'); return; }
+      if (gezien[nr.toLowerCase()]) { mis('Koppelnummer ' + nr + ' staat al op deze tekening: een nummer hoort bij een lijn.'); return; }
+      if (plat) {
+        var pts = [];
+        (Array.isArray(l.punten) ? l.punten : []).slice(0, MAX_PUNTEN).forEach(function (p) {
+          var q = punt(p, w, h);
+          if (q && (!pts.length || Math.hypot(q[0] - pts[pts.length - 1][0], q[1] - pts[pts.length - 1][1]) > 1e-6)) pts.push(q);
+        });
+        if (pts.length < 2) { mis('Een koppellijn in de plattegrond heeft minstens twee punten.'); return; }
+        gezien[nr.toLowerCase()] = 1;
+        r.lijnen.push({ nr: nr, punten: pts });
+      } else {
+        var a = punt(l.p1, w, h), b = punt(l.p2, w, h);
+        if (!a || !b || Math.abs(b[0] - a[0]) < 1e-6) { mis('De koppellijn in de gevel is te kort: klik twee punten naast elkaar.'); return; }
+        var v = a[1];   // liggend: de hoogte van het eerste punt (de eerste klik) geldt voor de hele lijn
+        if (b[0] < a[0]) { var c = a; a = b; b = c; }
+        var hg = l.hoogte === undefined || l.hoogte === null || l.hoogte === '' ? 0 : Number(String(l.hoogte).replace(',', '.'));
+        if (!isFinite(hg) || Math.abs(hg) > 100000) { mis('Het peil van de lijn is een getal in mm (bv. 0, of -600 voor de onderkant van een kelder).'); return; }
+        gezien[nr.toLowerCase()] = 1;
+        r.lijnen.push({ nr: nr, p1: [a[0], v], p2: [b[0], v], hoogte: Math.round(hg) });
+      }
+    });
+    if (plat && kp.nulpunt) { r.nulpunt = punt(kp.nulpunt, w, h); if (!r.nulpunt && streng) mis('Het nulpunt klopt niet.'); }
+    if (kp.schaalVan && isNr(kp.schaalVan) && !plat) r.schaalVan = String(kp.schaalVan);   // de schaal van deze gevel kwam uit deze koppeling
+    if (!plat) delete r.nulpunt;
+    return r;
+  }
+  /** Leeg = geen nummer, geen lijnen en geen nulpunt. */
+  function leeg(kp) { return !kp || (!kp.nr && !(kp.lijnen || []).length && !kp.nulpunt); }
+
+  // ------------------------------------------------------------------ welk kozijn bij welke lijn
+  /** De koppellijn van een gevel waar het midden van het kozijn boven of onder ligt; ligt het ernaast, dan de dichtstbijzijnde. Geeft de lijn of null. */
+  function lijnVanKozijn(k, lijnen) {
+    if (!lijnen || !lijnen.length) return null;
+    var K = V().romp(V().geoVan(k)), m = (K[0] + K[2]) / 2, beste = null, bd = Infinity;
+    lijnen.forEach(function (l) {
+      var a = Math.min(l.p1[0], l.p2[0]), b = Math.max(l.p1[0], l.p2[0]), d = m < a ? a - m : m > b ? m - b : 0;
+      if (d < bd - 1e-9) { bd = d; beste = l; }
+    });
+    return beste;
+  }
+  /** Het koppelnummer van een kozijn (gevel met koppellijnen), of null. t = de tekening met kp. */
+  function nrVanKozijn(k, t) {
+    if (!t || t.gebruik === 'plattegrond' || !t.kp) return null;
+    var l = lijnVanKozijn(k, t.kp.lijnen);
+    return l ? l.nr : null;
+  }
+
+  // ------------------------------------------------------------------ meetkunde langs een lijn (in mm)
+  function lengteVan(pts, sx, sy) {
+    var L = 0;
+    for (var i = 1; i < pts.length; i++) L += Math.hypot((pts[i][0] - pts[i - 1][0]) * (sx || 1), (pts[i][1] - pts[i - 1][1]) * (sy || 1));
+    return L;
+  }
+  /** Een lijn (punten in mm, x/y) klaar voor rekenen: cumulatieve lengte per punt. */
+  function polylijn(pts) {
+    var cum = [0];
+    for (var i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    return { pts: pts, cum: cum, L: cum[cum.length - 1] };
+  }
+  /** Het punt op afstand s langs de lijn (voorbij de uiteinden: in het verlengde), met de richting r en de buitenrichting (haaks, rechts van de looprichting). */
+  function opLijn(P, s) {
+    var n = P.pts.length, i = 0;
+    while (i < n - 2 && s > P.cum[i + 1]) i++;
+    var A = P.pts[i], B = P.pts[i + 1], len = P.cum[i + 1] - P.cum[i] || EPS, t = (s - P.cum[i]) / len;
+    var r = [(B[0] - A[0]) / len, (B[1] - A[1]) / len];
+    return { p: [A[0] + t * (B[0] - A[0]), A[1] + t * (B[1] - A[1])], r: r, buiten: [r[1], -r[0]], deel: i };
+  }
+  /** Het dichtstbijzijnde punt op de lijn: de afstand s langs de lijn (het eerste en laatste stuk lopen door in het verlengde). */
+  function sOpLijn(P, q) {
+    var beste = null, n = P.pts.length;
+    for (var i = 0; i < n - 1; i++) {
+      var A = P.pts[i], B = P.pts[i + 1], dx = B[0] - A[0], dy = B[1] - A[1], L2 = dx * dx + dy * dy || EPS;
+      var t = ((q[0] - A[0]) * dx + (q[1] - A[1]) * dy) / L2;
+      if (i > 0) t = Math.max(0, t);
+      if (i < n - 2) t = Math.min(1, t);
+      var d = Math.hypot(q[0] - A[0] - t * dx, q[1] - A[1] - t * dy);
+      if (!beste || d < beste.d - 1e-9) beste = { d: d, s: P.cum[i] + t * Math.sqrt(L2) };
+    }
+    return beste ? beste.s : 0;
+  }
+  /** Een punt (u, v) op de gevel naar x, y, z bij koppeling P. */
+  function naarXyz(P, u, v) {
+    var a = (u - P.u0) / P.du, q = opLijn(P, a * P.L);
+    return [q.p[0], q.p[1], P.peil + (P.v0 - v) * P.sy];
+  }
+  /** Terug: een punt x, y, z naar (u, v) op de gevel. */
+  function naarGevel(P, xyz) {
+    var s = sOpLijn(P, xyz);
+    return [P.u0 + s / P.L * P.du, P.v0 - (xyz[2] - P.peil) / P.sy];
+  }
+
+  // ------------------------------------------------------------------ de koppelingen van een project
+  function tekNaam(t) { return t ? t.naam : '?'; }
+  /** Alle koppellijnen op een rij, met de meldingen (dubbel, ongepaard). tekeningen = zoals de opslag ze geeft (met kp, gebruik, schaal). */
+  function verzamel(tekeningen) {
+    var plat = {}, gev = {}, nrs = {}, volg = [], meldingen = [];
+    tekeningen.forEach(function (t) {
+      if (!t || !t.kp || t.weg) return;
+      var p = t.gebruik === 'plattegrond';
+      (t.kp.lijnen || []).forEach(function (l) {
+        var key = l.nr.toLowerCase(), lijst = p ? plat : gev;
+        (lijst[key] = lijst[key] || []).push({ t: t, l: l });
+        if (!nrs[key]) { nrs[key] = l.nr; volg.push(key); }
+      });
+      if (!p && t.kp.nr) { var kk = t.kp.nr.toLowerCase(); if (!nrs[kk]) { nrs[kk] = t.kp.nr; volg.push(kk); } }
+    });
+    var gevelNr = {};
+    tekeningen.forEach(function (t) { if (t && t.kp && t.kp.nr && t.gebruik !== 'plattegrond' && !t.weg) (gevelNr[t.kp.nr.toLowerCase()] = gevelNr[t.kp.nr.toLowerCase()] || []).push(t); });
+    var paren = [];
+    volg.forEach(function (key) {
+      var nr = nrs[key], a = plat[key] || [], b = gev[key] || [], gt = gevelNr[key] || [];
+      if (a.length > 1) meldingen.push({ soort: 'dubbel', nr: nr, tekst: 'Koppelnummer ' + nr + ' staat ' + a.length + ' keer in een plattegrond (' + a.map(function (x) { return tekNaam(x.t); }).join(', ') + '): een nummer hoort bij een lijn. De eerste telt.' });
+      if (b.length > 1) meldingen.push({ soort: 'dubbel', nr: nr, tekst: 'Koppelnummer ' + nr + ' staat in ' + b.length + ' gevels (' + b.map(function (x) { return tekNaam(x.t); }).join(', ') + '): een nummer hoort bij een lijn. De eerste telt.' });
+      if (gt.length > 1) meldingen.push({ soort: 'dubbel', nr: nr, tekst: 'Koppelnummer ' + nr + ' is gegeven aan ' + gt.length + ' gevels (' + gt.map(tekNaam).join(', ') + '). Geef elke gevel een eigen nummer.' });
+      if (a.length && !b.length) meldingen.push({ soort: 'ongepaard', nr: nr, tekst: 'Koppelnummer ' + nr + ': wel een lijn in de plattegrond, nog geen liggende lijn in een gevel' + (gt.length ? ' (trek hem in ' + tekNaam(gt[0]) + ')' : '') + '.' });
+      else if (b.length && !a.length) meldingen.push({ soort: 'ongepaard', nr: nr, tekst: 'Koppelnummer ' + nr + ': wel een lijn in ' + tekNaam(b[0].t) + ', nog geen lijn in de plattegrond.' });
+      else if (!a.length && !b.length && gt.length) meldingen.push({ soort: 'ongepaard', nr: nr, tekst: 'Gevel ' + tekNaam(gt[0]) + ' heeft koppelnummer ' + nr + ', maar nog geen koppellijn (niet in de gevel en niet in de plattegrond).' });
+      if (a.length && b.length) paren.push({ nr: nr, plat: a[0], gevel: b[0] });
+    });
+    return { paren: paren, meldingen: meldingen, plat: plat, gevel: gev };
+  }
+  /** Mm per eenheid (liggend, staand) van een eigen schaal, of null. */
+  function eigenSchaal(t) { var s = t && t.schaal; return s && s.x > 0 && s.y > 0 && !(t.kp && t.kp.schaalVan) ? s : null; }
+
+  /** Het hele model van een project. z = { tekeningen, kozijnen } zoals de opslag ze geeft. Geeft { model (of null), meldingen: [tekst], controles: [...] }. */
+  function bereken(z) {
+    var tekeningen = (z && z.tekeningen) || [], kozijnen = (z && z.kozijnen) || [];
+    var v = verzamel(tekeningen), meldingen = v.meldingen.map(function (m) { return m.tekst; }), controles = [];
+    if (!v.paren.length) return { model: null, meldingen: meldingen, controles: controles, paren: [] };
+    // de plattegrond met het nulpunt, anders die met de eerste koppellijn
+    var nulTek = tekeningen.filter(function (t) { return t && !t.weg && t.gebruik === 'plattegrond' && t.kp && t.kp.nulpunt; })[0], n0, eigenNul = !!nulTek;
+    if (nulTek) n0 = nulTek.kp.nulpunt;
+    else {
+      var eerste = null;
+      tekeningen.some(function (t) {
+        if (!t || t.weg || t.gebruik !== 'plattegrond' || !t.kp) return false;
+        return (t.kp.lijnen || []).some(function (l) { if (v.paren.some(function (p) { return p.plat.l === l; })) { eerste = { t: t, l: l }; return true; } return false; });
+      });
+      nulTek = eerste.t; n0 = eerste.l.punten[0];
+    }
+    // de schaal van elke plattegrond: eigen, anders uit een koppeling met een gevel die wel een eigen schaal heeft
+    var platSchaal = {};
+    function schaalPlat(t) {
+      if (platSchaal[t.id] !== undefined) return platSchaal[t.id];
+      var s = t.schaal && t.schaal.x > 0 && t.schaal.y > 0 ? { x: t.schaal.x, y: t.schaal.y, bron: 'eigen' } : null;
+      if (!s) v.paren.some(function (p) {
+        var gs = eigenSchaal(p.gevel.t);
+        if (p.plat.t !== t || !gs) return false;
+        var Lu = lengteVan(p.plat.l.punten, 1, 1), Lg = Math.abs(p.gevel.l.p2[0] - p.gevel.l.p1[0]) * gs.x;
+        if (Lu > EPS) { s = { x: Lg / Lu, y: Lg / Lu, bron: 'koppeling ' + p.nr }; return true; }
+        return false;
+      });
+      platSchaal[t.id] = s;
+      return s;
+    }
+    var gevels = [], referenties = [{ naam: 'nulpunt', x: 0, y: 0, z: 0 }], perNr = {};
+    v.paren.forEach(function (p) {
+      var tp = p.plat.t, tg = p.gevel.t, lp = p.plat.l, lg = p.gevel.l, sp = schaalPlat(tp);
+      if (!sp) { meldingen.push('Koppeling ' + p.nr + ': ' + tekNaam(tp) + ' en ' + tekNaam(tg) + ' hebben geen schaal. Schaal de plattegrond (of de gevel) eerst.'); return; }
+      var pts = lp.punten.map(function (q) { return [(q[0] - n0[0]) * sp.x, (n0[1] - q[1]) * sp.y]; });
+      var P = polylijn(pts);
+      if (P.L < EPS) return;
+      P.nr = p.nr; P.tp = tp; P.tg = tg; P.lp = lp; P.lg = lg;
+      P.u0 = lg.p1[0]; P.du = lg.p2[0] - lg.p1[0]; P.v0 = lg.p1[1]; P.peil = Number(lg.hoogte) || 0;
+      var gs = eigenSchaal(tg), c = { nr: p.nr, gevel: tekNaam(tg), plattegrond: tekNaam(tp), plattegrond_mm: mm(P.L), gevel_mm: null, verschil_pct: null, waarschuwing: false, tekst: '' };
+      if (gs) {
+        P.sy = gs.y; P.schaalBron = 'eigen';
+        var Lg = Math.abs(P.du) * gs.x, pct = Math.abs(Lg - P.L) / P.L * 100;
+        c.gevel_mm = mm(Lg); c.verschil_pct = rond(pct, 1);
+        c.waarschuwing = sp.bron === 'eigen' && pct > GRENS_PCT;
+        c.tekst = sp.bron === 'eigen' ? 'Koppeling ' + p.nr + ': plattegrond ' + meter(P.L) + ' m, gevel ' + meter(Lg) + ' m: verschil ' + rond(pct, pct < 10 ? 1 : 0).toLocaleString('nl-NL') + ' %' + (c.waarschuwing ? ' (meer dan ' + GRENS_PCT + ' %: kijk de schaal of de lijnen na)' : '')
+          : 'Koppeling ' + p.nr + ': de plattegrond kreeg zijn schaal uit de gevel (' + meter(P.L) + ' m).';
+      } else {
+        P.sy = P.L / Math.abs(P.du) * (tg.schaal && tg.schaal.x > 0 && tg.schaal.y > 0 ? tg.schaal.y / tg.schaal.x : 1);
+        P.schaalBron = 'koppeling';
+        c.tekst = 'Koppeling ' + p.nr + ': ' + tekNaam(tg) + ' krijgt zijn schaal uit de koppeling (' + meter(P.L) + ' m, 1 eenheid = ' + rond(P.L / Math.abs(P.du), 3).toLocaleString('nl-NL') + ' mm).';
+      }
+      if (sp.bron !== 'eigen') c.tekst += ' ' + tekNaam(tp) + ': schaal uit ' + sp.bron + '.';
+      controles.push(c);
+      perNr[p.nr.toLowerCase()] = P;
+      var z0 = P.peil, p3 = pts.map(function (q) { return [q[0], q[1], z0]; });
+      gevels.push({ nr: p.nr, P: P,
+        uit: { nr: p.nr, gevel: tekNaam(tg), gevel_id: tg.id, plattegrond: tekNaam(tp), plattegrond_id: tp.id,
+          punten: p3.map(function (q) { return [mm(q[0]), mm(q[1]), mm(q[2])]; }),
+          buiten: pts.slice(1).map(function (q, i) { var A = pts[i], d = Math.hypot(q[0] - A[0], q[1] - A[1]) || 1; return [rond((q[1] - A[1]) / d, 4), rond(-(q[0] - A[0]) / d, 4), 0]; }),
+          lengte: mm(P.L), peil: P.peil, schaal_gevel: P.schaalBron === 'eigen' ? 'eigen' : 'uit de koppeling',
+          lijn_gevel: { p1: lg.p1.slice(), p2: lg.p2.slice() }, lijn_plattegrond: lp.punten.map(function (q) { return q.slice(); }) } });
+      referenties.push({ naam: p.nr + ' links', x: mm(p3[0][0]), y: mm(p3[0][1]), z: mm(p3[0][2]) });
+      for (var i = 1; i < p3.length - 1; i++) referenties.push({ naam: p.nr + ' knik ' + i, x: mm(p3[i][0]), y: mm(p3[i][1]), z: mm(p3[i][2]) });
+      referenties.push({ naam: p.nr + ' rechts', x: mm(p3[p3.length - 1][0]), y: mm(p3[p3.length - 1][1]), z: mm(p3[p3.length - 1][2]) });
+    });
+    if (!gevels.length) return { model: null, meldingen: meldingen, controles: controles, paren: [] };
+    // de kozijnen
+    var tk = {}; tekeningen.forEach(function (t) { tk[t.id] = t; });
+    var plekken = {};
+    kozijnen.forEach(function (k) {
+      var t = tk[k.tekening];
+      if (!t || k.weg) return;
+      var pk = t.gebruik === 'plattegrond' ? plekPlattegrond(k, t, n0, schaalPlat(t)) : plekGevel(k, t, perNr);
+      if (pk) plekken[k.id] = pk;
+    });
+    var model = { nulpunt: { tekening: tekNaam(nulTek), tekening_id: nulTek.id, punt_tekening: [rond(n0[0], 2), rond(n0[1], 2)], gekozen: eigenNul, x: 0, y: 0, z: 0 },
+      eenheid: 'mm', assen: { x: 'naar rechts in de plattegrond', y: 'diep: naar boven in de plattegrond', z: 'omhoog' },
+      gevels: gevels, referenties: referenties, kozijnen: plekken, perNr: perNr, nulTek: nulTek, n0: n0, platSchaal: platSchaal };
+    return { model: model, meldingen: meldingen, controles: controles, paren: gevels.map(function (g) { return g.nr; }) };
+  }
+  function gemetenVan(k) { try { return O() ? O().gemeten(k) : { b: null, h: null }; } catch (e) { return { b: null, h: null }; } }
+  /** Een kozijn op een gevel: de hoekpunten in x, y, z, het punt linksonder, de richting langs de gevel, de richting naar buiten, breedte en hoogte. */
+  function plekGevel(k, t, perNr) {
+    if (!t.kp || !t.kp.lijnen || !t.kp.lijnen.length) return null;
+    var gekoppeld = t.kp.lijnen.filter(function (l) { return perNr[l.nr.toLowerCase()] && perNr[l.nr.toLowerCase()].tg === t; });
+    var l = lijnVanKozijn(k, gekoppeld);
+    if (!l) return null;
+    var P = perNr[l.nr.toLowerCase()], g = V().geoVan(k), K = V().romp(g);
+    var lo = naarXyz(P, K[0], K[3]), ro = naarXyz(P, K[2], K[3]), dx = ro[0] - lo[0], dy = ro[1] - lo[1], d = Math.hypot(dx, dy);
+    var r = d > 1e-6 ? [dx / d, dy / d] : opLijn(P, ((K[0] + K[2]) / 2 - P.u0) / P.du * P.L).r;
+    var m = gemetenVan(k), b = m.b !== null && m.b !== undefined ? m.b : d, h = m.h !== null && m.h !== undefined ? m.h : (K[3] - K[1]) * P.sy;
+    var pts = (k.pts && k.pts.length >= 3 ? k.pts : V().omtrek(g)).map(function (q) { return naarXyz(P, q[0], q[1]); });
+    return maakPlek(l.nr, t, lo, r, b, h, m.b !== null && m.b !== undefined && m.h !== null && m.h !== undefined ? 'gemeten' : (m.b !== null && m.b !== undefined) || (m.h !== null && m.h !== undefined) ? 'deels gemeten' : 'tekening', pts);
+  }
+  /** Een kozijn uit de plattegrond (met een buitenzijde, 0.7): linksonder op peil 0 aan de buitenkant van de muur; de hoogte alleen als hij gemeten is. */
+  function plekPlattegrond(k, t, n0, sp) {
+    if (!k.muur || !sp) return null;
+    var F = V().muurFrame(k);
+    if (!F) return null;
+    var tb = F.t0 + F.D, a = [F.u[0] * F.s0 + F.n[0] * tb, F.u[1] * F.s0 + F.n[1] * tb], b = [F.u[0] * (F.s0 + F.L) + F.n[0] * tb, F.u[1] * (F.s0 + F.L) + F.n[1] * tb];
+    function xy(q) { return [(q[0] - n0[0]) * sp.x, (n0[1] - q[1]) * sp.y, 0]; }
+    var lo = xy(a), ro = xy(b), dx = ro[0] - lo[0], dy = ro[1] - lo[1], d = Math.hypot(dx, dy) || 1;
+    var m = gemetenVan(k), br = m.b !== null && m.b !== undefined ? m.b : d, h = m.h !== null && m.h !== undefined ? m.h : null;
+    return maakPlek(null, t, lo, [dx / d, dy / d], br, h, m.b !== null && m.b !== undefined ? (h !== null ? 'gemeten' : 'deels gemeten') : 'tekening', null);
+  }
+  function maakPlek(nr, t, lo, r, b, h, bron, omtrek) {
+    var bu = [r[1], -r[0]], ro = [lo[0] + r[0] * b, lo[1] + r[1] * b, lo[2]];
+    var hoek = h === null ? [lo, ro] : [lo, ro, [ro[0], ro[1], ro[2] + h], [lo[0], lo[1], lo[2] + h]];
+    return { koppel: nr, tekening: tekNaam(t), linksonder: lo.map(mm), richting: [rond(r[0], 4), rond(r[1], 4), 0], buiten: [rond(bu[0], 4), rond(bu[1], 4), 0],
+      breedte: mm(b), hoogte: h === null ? null : mm(h), hoekpunten: hoek.map(function (q) { return q.map(mm); }), maat: bron, _omtrek: omtrek, _lo: lo, _r: r };
+  }
+  /** Het blok 'model' voor het exportbestand (zonder de hulpvelden). */
+  function exportBlok(res) {
+    var m = res && res.model;
+    if (!m) return null;
+    return { nulpunt: { tekening: m.nulpunt.tekening, punt_tekening: m.nulpunt.punt_tekening, gekozen: m.nulpunt.gekozen, x: 0, y: 0, z: 0 },
+      eenheid: 'mm', assen: kloon(m.assen),
+      gevels: m.gevels.map(function (g) { return kloon(g.uit); }),
+      referenties: kloon(m.referenties),
+      controles: res.controles.map(function (c) { return { nr: c.nr, plattegrond_mm: c.plattegrond_mm, gevel_mm: c.gevel_mm, verschil_pct: c.verschil_pct, waarschuwing: c.waarschuwing }; }),
+      meldingen: res.meldingen.slice() };
+  }
+  /** plek3d van een kozijn voor het exportbestand (zonder de hulpvelden), of null. */
+  function plekExport(res, kid) {
+    var p = res && res.model && res.model.kozijnen[kid];
+    if (!p) return null;
+    var r = {};
+    Object.keys(p).forEach(function (x) { if (x.charAt(0) !== '_') r[x] = kloon(p[x]); });
+    return r;
+  }
+
+  // ------------------------------------------------------------------ de schaal van een gevel uit de koppeling (opslag: alleen als de gevel zelf geen schaal heeft)
+  /** Welke gevels hun schaal uit een koppeling krijgen: [{ t, nr, schaal: {x, y} }]. Alleen met een plattegrond die een eigen schaal heeft. */
+  function schaalUitKoppeling(tekeningen) {
+    var v = verzamel(tekeningen), r = [], gehad = {};
+    v.paren.forEach(function (p) {
+      var tg = p.gevel.t, tp = p.plat.t;
+      if (gehad[tg.id] || !(tp.schaal && tp.schaal.x > 0 && tp.schaal.y > 0)) return;
+      if (tg.schaal && !(tg.kp && tg.kp.schaalVan)) return;   // een eigen schaal blijft
+      if (tg.kp && tg.kp.schaalVan && tg.kp.schaalVan.toLowerCase() !== p.nr.toLowerCase() && v.paren.some(function (q) { return q.gevel.t === tg && q.nr.toLowerCase() === tg.kp.schaalVan.toLowerCase(); })) return;
+      var L = lengteVan(p.plat.l.punten, tp.schaal.x, tp.schaal.y), du = Math.abs(p.gevel.l.p2[0] - p.gevel.l.p1[0]);
+      if (!(L > 0) || !(du > 0)) return;
+      gehad[tg.id] = 1;
+      r.push({ t: tg, nr: p.nr, schaal: { x: L / du, y: L / du } });
+    });
+    return r;
+  }
+
+  // ------------------------------------------------------------------ de 3D-projectie (loodrecht, geen perspectief)
+  /** Kijkrichting: draai (om z, graden) en hoogte (0 = recht van voren, 90 = recht van boven). Geeft een functie xyz -> [X, Y (omhoog), diepte (groter = verder weg)]. */
+  function kijk(draai, hoogte) {
+    var a = draai * Math.PI / 180, b = hoogte * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+    return function (q) {
+      var x1 = q[0] * ca - q[1] * sa, y1 = q[0] * sa + q[1] * ca, z = q[2] || 0;
+      return [x1, z * cb + y1 * sb, y1 * cb - z * sb];
+    };
+  }
+  /** De drie standaardstanden. */
+  var STANDEN = { boven: [0, 90], voor: [0, 0], schuin: [-35, 32] };
+
+  window.Koppel = {
+    RE_NR: RE_NR, GRENS_PCT: GRENS_PCT, MAX_LIJNEN: MAX_LIJNEN, STANDEN: STANDEN,
+    nrVan: nrVan, controleerKp: controleerKp, leeg: leeg, lijnVanKozijn: lijnVanKozijn, nrVanKozijn: nrVanKozijn,
+    lengteVan: lengteVan, polylijn: polylijn, opLijn: opLijn, naarXyz: naarXyz, naarGevel: naarGevel,
+    verzamel: verzamel, bereken: bereken, exportBlok: exportBlok, plekExport: plekExport, schaalUitKoppeling: schaalUitKoppeling, kijk: kijk
+  };
+})();

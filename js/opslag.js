@@ -10,8 +10,8 @@
    Een tekening of kozijn dat op kantoor is verwijderd, blijft verwijderd (met een melding als hier al iets was ingevuld). */
 'use strict';
 (function () {
-  var M = window.Maten, V = window.Vorm, O = window.Opmeting;
-  var VERSIE = '0.7', FORMAAT = 1;
+  var M = window.Maten, V = window.Vorm, O = window.Opmeting, K = window.Koppel;
+  var VERSIE = '0.8', FORMAAT = 1;
   var KAN = 'KAN', BOUW = 'BOUW';
   var RE_ID = /^[A-Za-z0-9_\-]{6,64}$/;
   var RE_WERK = /^[A-Za-z0-9][A-Za-z0-9\-_.\/ ]{0,29}$/;
@@ -185,7 +185,12 @@
   // ------------------------------------------------------------------ 0.6 (wens 18): de fase van een project en de vaste kopie 'voor'
   function fase(p) { return O.faseVan(p); }
   /** De vaste kopie van de vorm (bij het vrijgeven, of als kantoor daarna de vorm verandert van een kozijn waar de bouw niets aan veranderd heeft). */
-  function zetVoor(k) { k.voor = O.voorVan(k, nuIso(), L.toestel.id + rnd(10), gm()); }
+  function zetVoor(k) {
+    k.voor = O.voorVan(k, nuIso(), L.toestel.id + rnd(10), gm());
+    var t = tekVan(k);
+    k.voor.kp = t ? K.nrVanKozijn(k, t) : null;   // 0.8: het koppelnummer (de gevel met zijn koppellijn) bij het vrijgeven
+  }
+  function tekVan(k) { for (var pid in L.projecten) if (L.projecten.hasOwnProperty(pid) && L.projecten[pid].tekeningen[k.tekening]) return L.projecten[pid].tekeningen[k.tekening]; return null; }
   function bouwVeranderd(k) { return !k.bouw && O.vormAnders(k); }
   function nietOverschrijven(k) {
     return Fout('Kozijn ' + k.merk + ' is op de bouw al aangepast (vorm, TS/TO of vulling). Er is niets overschreven: overleg met de bouw, of laat de bouw het aanpassen.', 409);
@@ -256,6 +261,8 @@
       toestel: { id: L.toestel.id, naam: L.toestel.naam }, opslag: L.opslag
     };
   }
+  /** 0.8: de koppeling van een tekening zoals de schermen haar zien (zonder de versievelden). */
+  function kpZicht(kp) { if (!kp) return null; var r = { nr: kp.nr || '', lijnen: kloon(kp.lijnen || []), nulpunt: kp.nulpunt ? kloon(kp.nulpunt) : null }; if (kp.schaalVan) r.schaalVan = kp.schaalVan; return r; }
   function projectVoor(rol, id) {
     var p = moetProject(id);
     if (rol === BOUW && p.info.archief) throw Fout('Dit project staat in het archief.', 404);
@@ -263,7 +270,7 @@
     var tek = Object.keys(p.tekeningen).map(function (t) { return p.tekeningen[t]; }).filter(function (t) { return !t.weg; })
       .sort(function (a, b) { return (a.gemaakt < b.gemaakt ? -1 : a.gemaakt > b.gemaakt ? 1 : 0) || (a.pagina - b.pagina) || (a.gm || 0) - (b.gm || 0); })
       .map(function (t) {
-        var d = { id: t.id, naam: t.naam, soort: t.soort, beeld: t.beeld || '', vector: t.vector || '', bron: t.bron || '', w: t.w, h: t.h, mm: t.mm, pagina: t.pagina || 0, schaal: t.schaal ? kloon(t.schaal) : null, gebruik: t.gebruik === 'plattegrond' ? 'plattegrond' : 'gevel' };
+        var d = { id: t.id, naam: t.naam, soort: t.soort, beeld: t.beeld || '', vector: t.vector || '', bron: t.bron || '', w: t.w, h: t.h, mm: t.mm, pagina: t.pagina || 0, schaal: t.schaal ? kloon(t.schaal) : null, gebruik: t.gebruik === 'plattegrond' ? 'plattegrond' : 'gevel', kp: kpZicht(t.kp) };
         if (rol === KAN) d.voorstellen = kloon(t.voorstellen || []);
         return d;
       });
@@ -530,6 +537,7 @@
   function tekeningSchaal(rol, d) {
     moetKantoor(rol);
     var p = projectVan(d.id, 'tekeningen'), t = moetTekening(p, d.id);
+    if (t.kp && t.kp.schaalVan) { delete t.kp.schaalVan; meta(t.kp, rol); nieuweVersie(t.kp); }   // 0.8: zelf geschaald: niet meer uit de koppeling
     if (d.weg) delete t.schaal;
     else {
       var x = Number(d.x), y = Number(d.y);
@@ -538,6 +546,32 @@
     }
     meta(t, rol); nieuweVersie(t);
     return bewaar(p).then(function () { return null; });
+  }
+  /** 0.8: de koppeling van een tekening: het koppelnummer (gevel), de koppellijnen en het nulpunt (plattegrond). Alleen kantoor.
+      d = { id, nr?, lijnen?, nulpunt? } (wat ontbreekt blijft). Daarna krijgt een gevel zonder eigen schaal zijn schaal uit de koppeling. */
+  function koppelOpslaan(rol, d) {
+    moetKantoor(rol);
+    var p = projectVan(d.id, 'tekeningen'), t = moetTekening(p, d.id), oud = t.kp || {};
+    var c = K.controleerKp({ nr: d.nr !== undefined ? d.nr : oud.nr, lijnen: d.lijnen !== undefined ? d.lijnen : oud.lijnen, nulpunt: d.nulpunt !== undefined ? d.nulpunt : oud.nulpunt, schaalVan: oud.schaalVan }, t.gebruik, t.w, t.h, true);
+    var kp = t.kp || { hist: [] };
+    kp.nr = c.nr; kp.lijnen = c.lijnen;
+    if (c.nulpunt) kp.nulpunt = c.nulpunt; else delete kp.nulpunt;
+    if (c.schaalVan) kp.schaalVan = c.schaalVan; else delete kp.schaalVan;
+    meta(kp, rol); nieuweVersie(kp); t.kp = kp;
+    var meld = koppelSchaal(p, rol);
+    return bewaar(p).then(function () { return { meldingen: meld }; });
+  }
+  /** Een gevel zonder eigen schaal krijgt zijn schaal uit de koppeling met een geschaalde plattegrond (ontwerp 0.8, 3.4). */
+  function koppelSchaal(p, rol) {
+    var tek = Object.keys(p.tekeningen).map(function (x) { return p.tekeningen[x]; }).filter(function (t) { return !t.weg; }), meld = [];
+    K.schaalUitKoppeling(tek).forEach(function (x) {
+      var t = x.t, s = { x: Math.round(x.schaal.x * 1e6) / 1e6, y: Math.round(x.schaal.y * 1e6) / 1e6 };
+      if (t.schaal && Math.abs(t.schaal.x - s.x) < 1e-6 && Math.abs(t.schaal.y - s.y) < 1e-6 && t.kp.schaalVan === x.nr) return;
+      t.schaal = s; meta(t, rol); nieuweVersie(t);
+      t.kp.schaalVan = x.nr; meta(t.kp, rol); nieuweVersie(t.kp);
+      meld.push(t.naam + ' kreeg zijn schaal uit koppeling ' + x.nr + ' (1 eenheid = ' + s.x.toLocaleString('nl-NL', { maximumFractionDigits: 3 }) + ' mm).');
+    });
+    return meld;
   }
   function kozijnMerk(rol, d) {
     moetKantoor(rol);
@@ -874,6 +908,7 @@
     a.v = b.v; a.hist = samenH(a.hist, b.hist); a.t = b.t; a.rol = b.rol; a.pc = b.pc;
     if (p) a.n = ++p.n;
   }
+  var KPV = ['nr', 'lijnen', 'nulpunt', 'schaalVan'];   // 0.8: de koppeling van een tekening (eigen register 'kp')
   var VELD_W = ['w'], OND = ['soort', 'positie', 'vanaf', 'opm', 'weg'].concat(EXTRA), KOZ = ['merk', 'vorm', 'pts', 'geo', 'aanzicht', 'muur'], TEK = ['naam', 'schaal', 'gebruik'], INFO = ['werknummer', 'adres', 'omschrijving', 'archief'];
 
   function schoonTekst(s, max) { s = String(s === null || s === undefined ? '' : s); return s.length > max ? s.substring(0, max) : s; }
@@ -895,6 +930,11 @@
       ['beeld', 'vector', 'bron'].forEach(function (x) { if (t[x] && !RE_BESTAND.test(t[x])) t[x] = ''; });
       if (!Array.isArray(t.voorstellen)) t.voorstellen = [];
       if (t.schaal) { var sx = Number(t.schaal.x), sy = Number(t.schaal.y); t.schaal = sx > 0 && sy > 0 && isFinite(sx) && isFinite(sy) ? { x: sx, y: sy } : undefined; if (!t.schaal) delete t.schaal; }
+      if (t.kp) {   // 0.8: de koppeling (nummer, lijnen, nulpunt); wat niet klopt gaat eruit
+        var ok = K.controleerKp(t.kp, t.gebruik, t.w, t.h, false);
+        if (!ok) delete t.kp;
+        else { ok.v = typeof t.kp.v === 'string' ? t.kp.v.substring(0, 60) : undefined; ok.hist = Array.isArray(t.kp.hist) ? t.kp.hist.slice(-MAX_HIST).map(String) : []; ok.t = schoonTekst(t.kp.t, 25); ok.rol = t.kp.rol === KAN || t.kp.rol === BOUW ? t.kp.rol : ''; ok.pc = schoonTekst(t.kp.pc, 60); if (!ok.v) delete ok.v; t.kp = ok; }
+      }
     });
     Object.keys(doc.kozijnen).forEach(function (id) {
       var k = doc.kozijnen[id];
@@ -1016,6 +1056,13 @@
       if (x === 'neem') { neemOver(a, b, TEK, null); tel.over++; }
       else if (x === 'samen') a.hist = samenH(a.hist, b.hist);
       else if (x === 'botsing') botsing('tekening', { tid: id }, 'Tekening: de naam is op beide toestellen veranderd.', a.naam, b.naam, b);
+      // 0.8: de koppeling: nieuwer overnemen; allebei veranderd = de nieuwste (geen botsing, wel een melding)
+      if (b.kp) {
+        var kz = vergelijk(a.kp, b.kp, KPV);
+        if (kz === 'neem' || (kz === 'botsing' && String(b.kp.t || '') > String(a.kp.t || ''))) { var oudH = a.kp ? a.kp.hist : []; a.kp = kloon(b.kp); a.kp.hist = samenH(oudH, b.kp.hist); tel.over++; }
+        else if (kz === 'samen' || kz === 'botsing') { a.kp.hist = samenH(a.kp.hist, b.kp.hist); if ((a.kp.hist || []).indexOf(b.kp.v) < 0) a.kp.hist.push(b.kp.v); }
+        if (kz === 'botsing') meldingen.push('Tekening ' + a.naam + ': de koppeling (koppelnummer of koppellijnen) is op beide toestellen veranderd; de nieuwste is gehouden.');
+      }
     });
     // kozijnen
     Object.keys(doc.kozijnen).forEach(function (id) {
@@ -1119,7 +1166,7 @@
       var f = {
         '/api/sync': sync, '/api/k/project': projectOpslaan, '/api/k/archief': projectArchief, '/api/k/tekeningnaam': tekeningNaam, '/api/k/tekeningweg': tekeningWeg,
         '/api/k/kozijn': kozijnMaken, '/api/k/merk': kozijnMerk, '/api/k/kopie': kozijnKopie, '/api/k/hermerk': kozijnHermerk, '/api/k/schaal': tekeningSchaal, '/api/k/vorm': kozijnVorm, '/api/k/kozijnweg': kozijnWeg, '/api/k/instellingen': zetInstellingen,
-        '/api/k/vrijgeven': projectVrijgeven, '/api/afronden': inmetenAfronden, '/api/vervalt': kozijnVervalt
+        '/api/k/vrijgeven': projectVrijgeven, '/api/k/koppel': koppelOpslaan, '/api/afronden': inmetenAfronden, '/api/vervalt': kozijnVervalt
       }[pa];
       if (pa === '/api/k/tekening') return tekeningInladen(rol, params.project, body, params.naam, params.gebruik);
       if (!f) throw Fout('Onbekende vraag.', 404);
@@ -1127,7 +1174,7 @@
     }).then(function (j) { return pad.indexOf('/api/bestand') === 0 || methode === 'GET' ? kloon(j) : { uit: kloon(j) }; });
   }
 
-  /** 0.6 (wens 17): het exportbestand van de opmeting: opmeting-<werknummer>.json (met "opmeting": 1) en dezelfde inhoud als CSV voor Excel. */
+  /** 0.6 (wens 17): het exportbestand van de opmeting: opmeting-<werknummer>.json (0.8: "opmeting": 2, met het blok model als er gekoppeld is) en dezelfde inhoud als CSV voor Excel. */
   function exportOpmeting(pid, rol) {
     var z = projectVoor(rol || KAN, pid);
     var o = O.exportObject(z, { versie: VERSIE, gemaakt: nuIso(), mm: afwijkingMm(), zijdeRegel: M.zijdeRegel(), compleet: compleet(), van: wie() });
@@ -1144,6 +1191,6 @@
     vergelijk: vergelijk,
     // voor het voorbeeldproject en de toetsen: rechtstreeks met een rol
     intern: { projectOpslaan: projectOpslaan, tekeningInladen: tekeningInladen, kozijnMaken: kozijnMaken, kozijnVorm: kozijnVorm, kozijnKopie: kozijnKopie, kozijnHermerk: kozijnHermerk, tekeningSchaal: tekeningSchaal, sync: sync, zetInstellingen: zetInstellingen, standVoor: standVoor, projectVoor: projectVoor,
-      projectVrijgeven: projectVrijgeven, inmetenAfronden: inmetenAfronden, kozijnVervalt: kozijnVervalt, kozijnWeg: kozijnWeg, kozijnMerk: kozijnMerk }
+      projectVrijgeven: projectVrijgeven, inmetenAfronden: inmetenAfronden, kozijnVervalt: kozijnVervalt, kozijnWeg: kozijnWeg, kozijnMerk: kozijnMerk, koppelOpslaan: koppelOpslaan, tekeningNaam: tekeningNaam }
   };
 })();

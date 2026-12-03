@@ -593,3 +593,34 @@ h1 .fase { margin-left: 6px; font-size: 14px; }
   .rapport-fotos img { height: 50mm; }
   .rapport .zacht, .rapport-tal span, .rapport-kop th { color: #444 !important; }
 }
+
+/* ---------- 0.8: koppelen en 3D ---------- */
+.tek-vak.met-naast { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 300px; }
+.tek-naast { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 2px solid #7b3fa0; background: var(--doek); }
+.naast-kop { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 10px; background: var(--vlak); border-bottom: 1px solid var(--lijn); }
+.naast-kop .zacht { flex: 1 1 140px; }
+.tek-naast .naast-doek { flex: 1 1 auto; min-height: 0; }
+.naast-leeg { padding: 14px; }
+.koppel-vak { margin: 12px 0 4px; padding: 10px; border: 1px solid #7b3fa0; border-radius: 6px; display: flex; flex-direction: column; gap: 6px; }
+.koppel-vak h3 { margin: 0; color: #7b3fa0; }
+.koppel-vak .rij { gap: 8px; align-items: center; }
+.koppel-rij { display: flex; gap: 10px; align-items: baseline; text-align: left; background: none; border: 0; border-top: 1px solid var(--lijn); padding: 6px 2px; color: var(--tekst); cursor: pointer; font: inherit; }
+.koppel-rij.waarschuwing { color: var(--oranje, #e07b00); }
+.kp-nr { font-weight: 700; color: #7b3fa0; white-space: nowrap; }
+.d3-doek { position: relative; height: 68vh; min-height: 320px; margin: 12px 0; background: var(--doek); border: 1px solid var(--lijn); border-radius: 6px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+.d3-doek canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+.d3-knoppen { align-items: center; }
+.d3-ref td, .d3-ref th { padding: 4px 10px; }
+.d3-controles h3 { margin: 10px 0 4px; }
+.vinkje { display: inline-flex; align-items: center; gap: 6px; }
+@media (max-width: 760px) {
+  .tek-vak.met-naast { grid-template-columns: minmax(0, 1fr); grid-template-rows: 48vh 52vh auto; }
+  .tek-naast { border-left: 0; border-top: 2px solid #7b3fa0; }
+  .d3-doek { height: 62vh; }
+}/* 0.8 wens 27: vakvulling in categorieen */
+.vul-groepen { display: flex; flex-direction: column; gap: 8px; }
+.vul-groep { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 4px 10px; align-items: start; padding-top: 6px; border-top: 1px solid var(--lijn); }
+.vul-groep-naam { font-weight: 600; font-size: 14px; padding-top: 7px; }
+.vul-groep .keuzes { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.vul-groep .keuzes button { white-space: normal; }
+@media (max-width: 760px) { .vul-groep { grid-template-columns: minmax(0, 1fr); } .vul-groep-naam { padding-top: 0; } }
