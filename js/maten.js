@@ -8,6 +8,7 @@
   var BI = 'Binnen sponning', BU = 'Buiten sponning';
   function G(s, l, g, kort) { return { sleutel: s, label: l, groep: g, soort: 'getal', kort: kort }; }
   function K(s, l, g, keuzes) { return { sleutel: s, label: l, groep: g, soort: 'keuze', keuzes: keuzes, kort: l }; }
+  function H(s, l) { return { sleutel: s, label: l, groep: 'Kozijnhout', soort: 'hout', kort: l }; }   // wens 21: dikte x breedte, bv. 67x114
   function Als(v, veld, is, niet) { v.alsVeld = veld; v.alsIs = is || ''; v.alsNiet = niet || ''; return v; }
   var VELDEN = [
     G('b_boven', 'Breedte boven binnen sponning', BI, 'B boven'), G('b_midden', 'Breedte midden', BI, 'B midden'), G('b_onder', 'Breedte onder binnen sponning', BI, 'B onder'),
@@ -24,7 +25,8 @@
     K('vensterbank', 'Vensterbank', 'Onderzijde', ['geen', 'hout', 'steen', 'kunststof', 'composiet', 'anders']),
     Als(G('vensterbank_d', 'Diepte vensterbank', 'Onderzijde', 'Vensterbank d'), 'vensterbank', null, 'geen'),
     K('waterslag', 'Waterslag', 'Onderzijde', ['geen', 'aluminium', 'steen', 'zink', 'anders']),
-    Als(G('waterslag_d', 'Diepte waterslag', 'Onderzijde', 'Waterslag d'), 'waterslag', null, 'geen')
+    Als(G('waterslag_d', 'Diepte waterslag', 'Onderzijde', 'Waterslag d'), 'waterslag', null, 'geen'),
+    H('hout_ls', 'Linkerstijl (LS)'), H('hout_rs', 'Rechterstijl (RS)'), H('hout_bd', 'Bovendorpel (BD)'), H('hout_od', 'Onderdorpel (OD)')
   ];
   var FOTO = 'foto';
   var GROEPEN = ['@binnen', '@buiten', '@rooster'];
@@ -33,6 +35,7 @@
   var STANDAARD_COMPLEET_01 = ['b_boven', 'b_midden', 'b_onder', 'h_links', 'h_midden', 'h_rechts', 'diag_1', 'diag_2', 'materiaal', 'dagkant_binnen', 'dagkant_buiten', 'onder_soort', 'borstwering_h'];
   var STANDAARD_COMPLEET = ['@binnen', '@buiten', 'b_midden', 'h_midden', 'diag_1', 'diag_2', 'materiaal', 'dagkant_binnen', 'dagkant_buiten', 'onder_soort', 'borstwering_h'];
   var ONDERDEEL_SOORTEN = ['TO', 'TS', 'Ronding/boog', 'Ventilatierooster'];
+  var ALLE_ONDERDELEN = ONDERDEEL_SOORTEN.concat(['Vulling']);   // 0.4: de vakvulling (draaiend deel, vast glas ...) uit de tekening
   var VANAF = ['onder', 'boven', 'links', 'rechts'];
   var FOTO_SOORTEN = ['buiten', 'binnen', 'detail'];
 
@@ -59,8 +62,15 @@
     if (m) return { sleutel: s, soort: 'getal', groep: 'Onderdelen', label: m[2] === 'pijl' ? 'Boog pijlhoogte binnen sponning' : m[2] === 'bu_pijl' ? 'Boog pijlhoogte buiten sponning' : m[2] === 'h' ? 'Ventilatierooster hoogte' : 'Ventilatierooster breedte' };
     return null;
   }
-  /** Een vast veld, of een maat van de tekening (kettingmaat, boog, rooster). */
-  function zoek(s) { return VELDEN.filter(function (v) { return v.sleutel === s; })[0] || dynDef(s); }
+  /** Een vast veld, of een maat van de tekening (kettingmaat, boog, rooster).
+      Wens 22 (datamodel vastgelegd in 0.4): elke zijde heeft zijn eigen maten. Een sleutel zonder voorvoegsel is gemeten VANUIT BUITEN
+      (zo tellen alle oude projecten als buiten); dezelfde sleutel met 'vb.' ervoor is gemeten VANUIT BINNEN. De schakelaar in het scherm volgt later. */
+  var ZIJDE_BINNEN = 'vb.';
+  function zoek(s) {
+    s = String(s || '');
+    if (s.indexOf(ZIJDE_BINNEN) === 0) { var d = zoek(s.substring(ZIJDE_BINNEN.length)); if (!d) return null; var c = {}, x; for (x in d) if (d.hasOwnProperty(x)) c[x] = d[x]; c.sleutel = s; c.label = d.label + ' (vanuit binnen)'; c.zijde = 'binnen'; return c; }
+    return VELDEN.filter(function (v) { return v.sleutel === s; })[0] || dynDef(s);
+  }
   /** Controleert een waarde; geeft de nette waarde (leeg = gewist) of gooit een fout met de melding. */
   function controleer(v, w) {
     w = String(w === null || w === undefined ? '' : w).trim();
@@ -71,6 +81,11 @@
       var n = parseInt(w, 10);
       if (n < 1 || n > 20000) throw new Error("'" + v.label + "' moet tussen 1 en 20.000 mm liggen.");
       return String(n);
+    }
+    if (v.soort === 'hout') {   // dikte x breedte in mm, bv. 67x114
+      var h = /^(\d{1,3})\s*[xX\u00d7*]\s*(\d{1,3})$/.exec(w.replace(/\s+/g, ' '));
+      if (!h || +h[1] < 10 || +h[2] < 10) throw new Error("Bij '" + v.label + "' de dikte x breedte in mm, bv. 67x114.");
+      return (+h[1]) + 'x' + (+h[2]);
     }
     if (v.soort === 'keuze') {
       if (v.keuzes.indexOf(w) < 0) throw new Error("Kies bij '" + v.label + "' een van de keuzes.");
@@ -88,15 +103,30 @@
     var lengte = null;
     for (i = 0; i < LENGTE[as].length; i++) { var n = heel(waarde(k, LENGTE[as][i])); if (n !== null) { lengte = n; break; } }
     if (lengte === null) { var max = 0; del.forEach(function (o) { var p = heel(o.positie); if (p !== null && p > max) max = p; }); lengte = Math.max(1000, 1.25 * max); }
-    var onbekend = del.filter(function (o) { return heel(o.positie) === null; }).length, j = 0;
+    function uitTekening(o) { var f = Number(o.f); return o.f !== undefined && o.f !== null && o.f !== '' && isFinite(f) && f > 0 && f < 1 ? f : null; }
+    var onbekend = del.filter(function (o) { return heel(o.positie) === null && uitTekening(o) === null; }).length, j = 0;
     var plek = del.map(function (o, idx) {
       var p = heel(o.positie), f;
       if (p !== null) { f = p / lengte; if (o.vanaf === tegen) f = 1 - f; if (f < 0.03) f = 0.03; if (f > 0.97) f = 0.97; }
+      else if (uitTekening(o) !== null) f = uitTekening(o);   // 0.4: de plek zoals op kantoor in de tekening getekend (zolang er geen maat is)
       else { j++; f = j / (onbekend + 1); }
       return { f: f, i: idx, o: o };
     });
     plek.sort(function (a, b) { return a.f - b.f || a.i - b.i; });
     return [{ tok: x ? 'L' : 'O', f: 0 }].concat(plek.map(function (p) { return { tok: p.o.id, f: p.f, o: p.o }; }), [{ tok: x ? 'R' : 'B', f: 1 }]);
+  }
+  /** De grenzen langs een zijde (0.4): een TS die niet tot de bovenkant loopt (hij stopt op een TO) telt boven niet mee, enz.
+      Een lijn zonder begin/eind (oud of op de bouw toegevoegd) loopt helemaal door; een lijn die nergens een zijde raakt telt aan beide kanten. */
+  function zijdeGrenzen(k, z, gx, gy) {
+    var hor = z === 'boven' || z === 'onder', gr = hor ? gx : gy, ander = hor ? gy : gx, ids = {};
+    ander.forEach(function (g) { ids[g.tok] = true; });
+    return gr.filter(function (g, i) {
+      if (!i || i === gr.length - 1 || !g.o) return true;
+      var b = g.o.begin && ids[g.o.begin] ? g.o.begin : '', e = g.o.eind && ids[g.o.eind] ? g.o.eind : '';
+      if (b && e) return true;
+      if (z === 'onder' || z === 'links') return !b;
+      return !e;
+    });
   }
   function kettingSleutels(set, z, gr) {
     var r = [];
@@ -106,24 +136,25 @@
   }
   /** Alles over de maten van een kozijn: grenzen, de maten per groep, wat bij de tekening van nu hoort, en losse maten (bewaard, tellen niet mee). */
   function matenVan(k) {
-    var gx = grenzenMet(k, 'x'), gy = grenzenMet(k, 'y'), g = { '@binnen': [], '@buiten': [], '@rooster': [] }, actief = {};
+    var gx = grenzenMet(k, 'x'), gy = grenzenMet(k, 'y'), g = { '@binnen': [], '@buiten': [], '@rooster': [] }, actief = {}, zg = {};
+    ZIJDEN.forEach(function (z) { zg[z] = zijdeGrenzen(k, z, gx, gy); });
     MSETS.forEach(function (set) {
       var l = g[set === 'bi' ? '@binnen' : '@buiten'];
-      ZIJDEN.forEach(function (z) { l.push.apply(l, kettingSleutels(set, z, z === 'boven' || z === 'onder' ? gx : gy)); l.push(totaalSleutel(set, z)); });
+      ZIJDEN.forEach(function (z) { l.push.apply(l, kettingSleutels(set, z, zg[z])); l.push(totaalSleutel(set, z)); });
       k.onderdelen.forEach(function (o) { if (o.soort === 'Ronding/boog') l.push('o.' + o.id + (set === 'bi' ? '.pijl' : '.bu_pijl')); });
     });
     k.onderdelen.forEach(function (o) { if (o.soort === 'Ventilatierooster') g['@rooster'].push('o.' + o.id + '.h'); });
     GROEPEN.forEach(function (x) { g[x].forEach(function (s) { actief[s] = true; }); });
     k.onderdelen.forEach(function (o) { if (o.soort === 'Ventilatierooster') actief['o.' + o.id + '.b'] = true; });
     var los = Object.keys(k.velden).filter(function (s) { return k.velden[s] && k.velden[s].w && isDyn(s) && !actief[s]; }).sort();
-    return { gx: gx, gy: gy, groep: g, actief: actief, los: los };
+    return { gx: gx, gy: gy, zg: zg, groep: g, actief: actief, los: los };
   }
   function kettingControle(k, m) {
     var r = [];
     m = m || matenVan(k);
     MSETS.forEach(function (set) {
       ZIJDEN.forEach(function (z) {
-        var ket = kettingSleutels(set, z, z === 'boven' || z === 'onder' ? m.gx : m.gy);
+        var ket = kettingSleutels(set, z, m.zg ? m.zg[z] : z === 'boven' || z === 'onder' ? m.gx : m.gy);
         if (!ket.length) return;
         var w = ket.map(function (s) { return heel(waarde(k, s)); }), tot = heel(waarde(k, totaalSleutel(set, z)));
         if (tot === null || w.some(function (x) { return x === null; })) return;
@@ -165,7 +196,8 @@
   }
   function ietsIngevuld(k) {
     for (var s in k.velden) if (k.velden.hasOwnProperty(s) && k.velden[s] && k.velden[s].w) return true;
-    return k.onderdelen.length > 0 || k.fotos.length > 0 || k.opmerkingen.length > 0;
+    // 0.4: de indeling die kantoor in de tekening tekent (TS, TO, boog, vulling) is nog niet ingemeten
+    return k.onderdelen.some(function (o) { return !o.tek || o.positie || o.opm; }) || k.fotos.length > 0 || k.opmerkingen.length > 0;
   }
   function statusVan(k, compleet) { return !ietsIngevuld(k) ? 'rood' : ontbreekt(k, compleet).length ? 'oranje' : 'groen'; }
   /** Kleinste breedte en hoogte (binnen sponning), het verschil van de diagonalen, per set de controle, en de kettingcontrole. */
@@ -187,7 +219,7 @@
     var m = matenVan(k), r = [];
     MSETS.forEach(function (set) {
       ZIJDEN.forEach(function (z) {
-        var ket = kettingSleutels(set, z, z === 'boven' || z === 'onder' ? m.gx : m.gy);
+        var ket = kettingSleutels(set, z, m.zg[z]);
         if (!ket.length) return;
         r.push((set === 'bi' ? 'binnen ' : 'buiten ') + z + ': ' + ket.map(function (s) { return waarde(k, s) || '?'; }).join(' + '));
       });
@@ -199,6 +231,7 @@
     k.onderdelen.forEach(function (o) {
       if (o.soort === 'Ronding/boog') r.push('boog pijl binnen ' + (waarde(k, 'o.' + o.id + '.pijl') || '?') + ', buiten ' + (waarde(k, 'o.' + o.id + '.bu_pijl') || '?'));
       if (o.soort === 'Ventilatierooster') r.push('rooster h ' + (waarde(k, 'o.' + o.id + '.h') || '?') + (waarde(k, 'o.' + o.id + '.b') ? ', b ' + waarde(k, 'o.' + o.id + '.b') : ''));
+      if (o.soort === 'Vulling' && o.vulling) r.push('vak: ' + o.vulling);
     });
     return r.join(' | ');
   }
@@ -217,8 +250,8 @@
 
   window.Maten = {
     VELDEN: VELDEN, FOTO: FOTO, GROEPEN: GROEPEN, GROEPLABEL: GROEPLABEL, GROEPKORT: GROEPKORT, STANDAARD_COMPLEET: STANDAARD_COMPLEET, STANDAARD_COMPLEET_01: STANDAARD_COMPLEET_01,
-    ONDERDEEL_SOORTEN: ONDERDEEL_SOORTEN, VANAF: VANAF, FOTO_SOORTEN: FOTO_SOORTEN,
-    MSETS: MSETS, ZIJDEN: ZIJDEN, SETNAAM: SETNAAM, TOLERANTIE: TOLERANTIE, RE_KETTING: RE_KETTING, RE_OND: RE_OND,
+    ONDERDEEL_SOORTEN: ONDERDEEL_SOORTEN, ALLE_ONDERDELEN: ALLE_ONDERDELEN, VANAF: VANAF, zijdeGrenzen: zijdeGrenzen, FOTO_SOORTEN: FOTO_SOORTEN,
+    MSETS: MSETS, ZIJDEN: ZIJDEN, ZIJDE_BINNEN: 'vb.', SETNAAM: SETNAAM, TOLERANTIE: TOLERANTIE, RE_KETTING: RE_KETTING, RE_OND: RE_OND,
     waarde: waarde, heel: heel, totaalSleutel: totaalSleutel, isDyn: isDyn, isGroep: isGroep, groepKort: groepKort, dynDef: dynDef, zoek: zoek, controleer: controleer,
     grenzenMet: grenzenMet, kettingSleutels: kettingSleutels, matenVan: matenVan, kettingControle: kettingControle,
     geldt: geldt, ontbreekt: ontbreekt, nodigVan: nodigVan, ietsIngevuld: ietsIngevuld, statusVan: statusVan, reken: reken,

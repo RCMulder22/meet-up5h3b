@@ -451,3 +451,34 @@ pre.meldingen { white-space: pre-wrap; background: var(--vlak2); padding: 10px; 
   .pagina .set-legenda .leg.bu i { background: #7b3aa6; }
   .pagina td, .pagina th { color: #000; }
 }
+
+/* 0.4: tekenen (bewerken, TS/TO, vakvulling, schalen), overzicht om aan te klikken, terug naar de tekening */
+.gereedschap .knop[data-modus] { padding-left: 8px; padding-right: 8px; }
+.tek-legenda { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 10px; color: var(--flauw); }
+.tek-legenda span { display: inline-flex; align-items: center; gap: 5px; }
+.tek-legenda i { width: 11px; height: 11px; border-radius: 2px; display: inline-block; }
+.tek-legenda .r { background: var(--rood); } .tek-legenda .o { background: var(--oranje); } .tek-legenda .g { background: var(--groen); }
+.vul-keuzes button { min-width: 0; font-size: 15px; padding: 8px 12px; }
+.kozijnlijst.totaal button .zacht { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kz-nav { align-items: center; }
+.kz-nav .terug-tek { flex: 0 1 auto; }
+.overzicht-kaarten .kaart { text-align: left; }
+@media (max-width: 760px) {
+  .kz-nav .knop { padding-left: 10px; padding-right: 10px; }
+  .gereedschap { grid-template-columns: 1fr 1fr 1fr; }
+}
+.kz-tek.vrij { touch-action: none; cursor: crosshair; }
+.kz-tek.vrij .mvak, .kz-tek.vrij .kz-ond { pointer-events: none; }
+.vorm-keuzes button { display: inline-flex; align-items: center; gap: 8px; }
+.maatkeus { display: grid; gap: 8px; margin-top: 8px; }
+.tek-kop { flex-wrap: wrap; gap: 8px; }
+.kozijnlijst.totaal { grid-template-columns: minmax(0, 1fr); }
+.kozijnlijst.totaal button { min-width: 0; }
+/* wens 21: tabbladen in het invulblad */
+.kz-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 14px; border-bottom: 1px solid var(--lijn); }
+.kz-tabs button { border: 1px solid var(--lijn); border-bottom: 0; background: var(--vlak); color: var(--tekst); border-radius: 8px 8px 0 0; padding: 10px 16px; min-height: 44px; font-size: 15px; cursor: pointer; margin-bottom: -1px; }
+.kz-tabs button.aan { background: var(--vlak2); border-color: var(--goud); font-weight: 700; }
+.kz-tabs .tel { margin-left: 6px; font-size: 12px; background: var(--goud); color: var(--op-goud); border-radius: 9px; padding: 1px 6px; }
+@media (max-width: 760px) { .kz-tabs button { flex: 1 1 auto; padding: 8px 10px; font-size: 14px; } }
+.kz-tabs .foto-knop { margin-left: auto; background: var(--goud); color: var(--op-goud); border-color: var(--goud); border-radius: 8px; margin-bottom: 6px; font-weight: 700; }
+@media (max-width: 760px) { .kz-tabs .foto-knop { flex: 0 0 auto; } }

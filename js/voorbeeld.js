@@ -1,4 +1,4 @@
-/* Inmeten 0.3 - het voorbeeldproject: verzonnen gegevens (werknummers 99101 en 99102, Voorbeeldstraat, Proefweg) en tekeningen die de app zelf tekent.
+/* Inmeten 0.4 - het voorbeeldproject: verzonnen gegevens (werknummers 99101 en 99102, Voorbeeldstraat, Proefweg) en tekeningen die de app zelf tekent.
    Zoals de voorbeeldgegevens van de pc-versie 0.2; de achtergevel is hier een PNG (de online versie leest geen PDF). */
 'use strict';
 (function () {
@@ -108,7 +108,7 @@
       return I.tekeningInladen(KAN, p1, new Blob([gevelDxf()], { type: 'application/dxf' }), 'Voorgevel.dxf');
     }).then(function (u) {
       tGevel = u.ids[0];
-      return plattegrondPng().then(function (b) { return I.tekeningInladen(KAN, p1, b, 'Plattegrond begane grond.png'); });
+      return plattegrondPng().then(function (b) { return I.tekeningInladen(KAN, p1, b, 'Plattegrond begane grond.png', 'plattegrond'); });
     }).then(function (u) {
       tPlat = u.ids[0];
       return achtergevelPng().then(function (b) { return I.tekeningInladen(KAN, p1, b, 'Achtergevel.png'); });

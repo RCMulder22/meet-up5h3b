@@ -1,0 +1,338 @@
+/* Inmeten 0.4 - de vorm van een kozijn op de tekening: rechthoek, veelhoek, randen met een boog (toog), rond en ovaal;
+   de tussenstijlen (TS) en tussendorpels (TO) als lijnen die vastzitten aan de kozijnlijnen; de vakken die ze maken; de vakvulling;
+   de volgorde voor opnieuw merken (per kolom, linksonder omhoog); de schaal van een tekening.
+   Alles hier is rekenwerk zonder scherm: app.js (tekenen) en opslag.js (controle) gebruiken dezelfde functies.
+
+   geo (op het kozijn, in tekeningeenheden, y omlaag):
+     { soort: 'hoeken', hoeken: [[x,y],...], bogen: { <rand>: <pijl> } }   rand i loopt van hoek i naar hoek i+1; pijl > 0 = naar buiten
+     { soort: 'ellips', c: [x,y], rx: <getal>, ry: <getal> }
+   Een TS of TO (onderdeel) heeft f (plek 0..1 in de romp: TS vanaf links, TO vanaf onder) en begin/eind: '' = tot de kozijnlijn,
+   anders het id van de TO (bij een TS) of TS (bij een TO) waar hij op aansluit. Een vulling heeft vx, vy (0..1 in de romp) en de soort. */
+'use strict';
+(function () {
+  var M = window.Maten;
+  var BOOG_STAP = 24, ELLIPS_STAP = 72, EPS = 1e-6;
+
+  var VULLINGEN = ['Vast glas', 'Draaiend links', 'Draaiend rechts', 'Draai-kiep links', 'Draai-kiep rechts', 'Valraam', 'Klepraam', 'Deur links', 'Deur rechts', 'Schuifdeel', 'Paneel'];
+  var VULKORT = { 'Vast glas': 'vast', 'Draaiend links': 'draai L', 'Draaiend rechts': 'draai R', 'Draai-kiep links': 'dk L', 'Draai-kiep rechts': 'dk R', 'Valraam': 'val', 'Klepraam': 'klep', 'Deur links': 'deur L', 'Deur rechts': 'deur R', 'Schuifdeel': 'schuif', 'Paneel': 'paneel' };
+
+  function kader(pts) {
+    var r = [Infinity, Infinity, -Infinity, -Infinity];
+    pts.forEach(function (p) { r[0] = Math.min(r[0], p[0]); r[1] = Math.min(r[1], p[1]); r[2] = Math.max(r[2], p[0]); r[3] = Math.max(r[3], p[1]); });
+    return r;
+  }
+  function inVeelhoek(x, y, pts) {
+    var binnen = false;
+    for (var i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      var xi = pts[i][0], yi = pts[i][1], xj = pts[j][0], yj = pts[j][1];
+      if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) binnen = !binnen;
+    }
+    return binnen;
+  }
+  /** Verticale lijn door x: [boven, onder] (kleinste en grootste y op de omtrek), of null. */
+  function snijV(poly, x) {
+    var lo = Infinity, hi = -Infinity, n = poly.length;
+    for (var a = 0; a < n; a++) {
+      var p = poly[a], q = poly[(a + 1) % n];
+      if (p[0] === q[0] || (p[0] - x) * (q[0] - x) > 0) continue;
+      var y = p[1] + (x - p[0]) / (q[0] - p[0]) * (q[1] - p[1]);
+      if (y < lo) lo = y; if (y > hi) hi = y;
+    }
+    return lo === Infinity ? null : [lo, hi];
+  }
+  /** Liggende lijn door y: [links, rechts], of null. */
+  function snijU(poly, y) {
+    var lo = Infinity, hi = -Infinity, n = poly.length;
+    for (var a = 0; a < n; a++) {
+      var p = poly[a], q = poly[(a + 1) % n];
+      if (p[1] === q[1] || (p[1] - y) * (q[1] - y) > 0) continue;
+      var x = p[0] + (y - p[1]) / (q[1] - p[1]) * (q[0] - p[0]);
+      if (x < lo) lo = x; if (x > hi) hi = x;
+    }
+    return lo === Infinity ? null : [lo, hi];
+  }
+  function isRechthoek(h) {
+    if (!h || h.length !== 4) return false;
+    for (var i = 0; i < 4; i++) { var p = h[i], q = h[(i + 1) % 4]; if (Math.abs(p[0] - q[0]) > EPS && Math.abs(p[1] - q[1]) > EPS) return false; }
+    var r = kader(h);
+    return r[2] - r[0] > 0 && r[3] - r[1] > 0;
+  }
+  function zwaartepunt(h) { var x = 0, y = 0; h.forEach(function (p) { x += p[0]; y += p[1]; }); return [x / h.length, y / h.length]; }
+  /** De normaal van rand i, naar buiten (van het midden af). */
+  function normaal(h, i) {
+    var p = h[i], q = h[(i + 1) % h.length], dx = q[0] - p[0], dy = q[1] - p[1], L = Math.hypot(dx, dy) || 1;
+    var n = [-dy / L, dx / L], c = zwaartepunt(h), m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+    if (n[0] * (m[0] - c[0]) + n[1] * (m[1] - c[1]) < 0) n = [-n[0], -n[1]];
+    return n;
+  }
+  /** De punten van een cirkelboog over rand p-q met pijl h (zonder p en q zelf). */
+  function boogPunten(p, q, n, h, stap) {
+    var dx = q[0] - p[0], dy = q[1] - p[1], c = Math.hypot(dx, dy), u = [dx / c, dy / c], m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+    var ah = Math.abs(h), sg = h < 0 ? -1 : 1, R = (ah * ah + c * c / 4) / (2 * ah), th = 2 * Math.atan(2 * ah / c), r = [];
+    for (var i = 1; i < stap; i++) {
+      var phi = -th + 2 * th * i / stap, xs = R * Math.sin(phi), ys = sg * (R * Math.cos(phi) - (R - ah));
+      r.push([m[0] + u[0] * xs + n[0] * ys, m[1] + u[1] * xs + n[1] * ys]);
+    }
+    return r;
+  }
+  function rond1(x) { return Math.round(x * 10) / 10; }
+  /** De omtrek (veelhoek) van een geo. */
+  function omtrek(geo) {
+    var r = [];
+    if (geo.soort === 'ellips') {
+      for (var i = 0; i < ELLIPS_STAP; i++) { var a = 2 * Math.PI * i / ELLIPS_STAP; r.push([geo.c[0] + geo.rx * Math.cos(a), geo.c[1] + geo.ry * Math.sin(a)]); }
+    } else {
+      var h = geo.hoeken, b = geo.bogen || {}, nb = Object.keys(b).length, stap = Math.max(6, Math.min(BOOG_STAP, Math.floor((390 - h.length) / Math.max(1, nb))));
+      h.forEach(function (p, j) {
+        r.push([p[0], p[1]]);
+        var pijl = Number(b[j]);
+        if (pijl) r = r.concat(boogPunten(p, h[(j + 1) % h.length], normaal(h, j), pijl, stap));
+      });
+    }
+    return r.map(function (p) { return [rond1(p[0]), rond1(p[1])]; });
+  }
+  function vormNaam(geo) {
+    if (geo.soort === 'ellips') return 'rond';
+    if (Object.keys(geo.bogen || {}).length) return 'boog';
+    return isRechthoek(geo.hoeken) ? 'rechthoek' : 'veelhoek';
+  }
+  /** De romp: het kader zonder de bogen (daarin liggen de plekken f, u, v). */
+  function romp(geo) {
+    if (geo.soort === 'ellips') return [geo.c[0] - geo.rx, geo.c[1] - geo.ry, geo.c[0] + geo.rx, geo.c[1] + geo.ry];
+    return kader(geo.hoeken);
+  }
+  /** De geo van een kozijn; oude kozijnen (zonder geo) krijgen er een uit de punten. */
+  function geoVan(k) {
+    var g = k.geo;
+    if (g && g.soort === 'ellips' && g.c && g.rx > 0 && g.ry > 0) return g;
+    if (g && g.soort === 'hoeken' && Array.isArray(g.hoeken) && g.hoeken.length >= 3) return { soort: 'hoeken', hoeken: g.hoeken, bogen: g.bogen || {} };
+    return { soort: 'hoeken', hoeken: (k.pts || []).map(function (p) { return [p[0], p[1]]; }), bogen: {} };
+  }
+  /** Rechthoek met alleen een boog in de bovenste rand: de pijl als deel van de hele hoogte (voor de tekening bij het inmeten), anders null. */
+  function bovenBoog(geo) {
+    if (geo.soort !== 'hoeken' || !isRechthoek(geo.hoeken)) return null;
+    var b = geo.bogen || {}, ks = Object.keys(b).filter(function (i) { return Number(b[i]); });
+    if (ks.length !== 1) return null;
+    var i = +ks[0], h = geo.hoeken, p = h[i], q = h[(i + 1) % 4], r = kader(h);
+    if (Math.abs(p[1] - r[1]) > EPS || Math.abs(q[1] - r[1]) > EPS || b[i] <= 0) return null;
+    return b[i] / (b[i] + r[3] - r[1]);
+  }
+  function verschuif(geo, dx, dy) {
+    if (geo.soort === 'ellips') return { soort: 'ellips', c: [geo.c[0] + dx, geo.c[1] + dy], rx: geo.rx, ry: geo.ry };
+    return { soort: 'hoeken', hoeken: geo.hoeken.map(function (p) { return [p[0] + dx, p[1] + dy]; }), bogen: JSON.parse(JSON.stringify(geo.bogen || {})) };
+  }
+  /** Een geo controleren (uit het scherm of een bestand): geeft een schone kopie of gooit een fout. w, h = de maat van de tekening. */
+  function controleerGeo(g, w, h) {
+    function getal(x) { var n = Number(x); if (!isFinite(n)) throw new Error('Een punt van het kozijn klopt niet.'); return n; }
+    function binnen(x, max) { return rond1(Math.max(0, Math.min(max, x))); }
+    if (!g || typeof g !== 'object') throw new Error('De vorm van het kozijn klopt niet.');
+    if (g.soort === 'ellips') {
+      var cx = getal(g.c && g.c[0]), cy = getal(g.c && g.c[1]), rx = Math.abs(getal(g.rx)), ry = Math.abs(getal(g.ry));
+      var x1 = binnen(cx - rx, w), x2 = binnen(cx + rx, w), y1 = binnen(cy - ry, h), y2 = binnen(cy + ry, h);
+      if (x2 - x1 <= 0 || y2 - y1 <= 0) throw new Error('Het kozijn heeft geen breedte of hoogte.');
+      return { soort: 'ellips', c: [rond1((x1 + x2) / 2), rond1((y1 + y2) / 2)], rx: rond1((x2 - x1) / 2), ry: rond1((y2 - y1) / 2) };
+    }
+    if (g.soort !== 'hoeken' || !Array.isArray(g.hoeken)) throw new Error('De vorm van het kozijn klopt niet.');
+    var hk = g.hoeken.filter(function (p) { return Array.isArray(p) && p.length >= 2; }).map(function (p) { return [binnen(getal(p[0]), w), binnen(getal(p[1]), h)]; });
+    if (hk.length < 3 || hk.length > 300) throw new Error('Een kozijn heeft minstens 3 en hooguit 300 punten.');
+    var r = kader(hk);
+    if (r[2] - r[0] <= 0 || r[3] - r[1] <= 0) throw new Error('Het kozijn heeft geen breedte of hoogte.');
+    var bogen = {};
+    Object.keys(g.bogen || {}).forEach(function (s) {
+      var i = Number(s), pijl = Number(g.bogen[s]);
+      if (!(i >= 0 && i < hk.length && Math.floor(i) === i) || !isFinite(pijl) || Math.abs(pijl) < 0.05) return;
+      var p = hk[i], q = hk[(i + 1) % hk.length], c = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (c <= 0) return;
+      bogen[i] = rond1(Math.max(-c, Math.min(c, pijl)));
+    });
+    return { soort: 'hoeken', hoeken: hk, bogen: bogen };
+  }
+
+  // ------------------------------------------------------------------ TS en TO als lijnen, de vakken
+  /** De romp in de coordinaten van poly: { x1, x2, yt (boven), yb (onder) }. */
+  function rompVak(r) { return { x1: r[0], x2: r[2], yt: r[1], yb: r[3] }; }
+  function xVan(R, f) { return R.x1 + f * (R.x2 - R.x1); }
+  function yVan(R, f) { return R.yb - f * (R.yb - R.yt); }
+  /** De lijnstukken van alle TS en TO. gx, gy = de grenzen (maten.js grenzenMet, met f), poly = de omtrek, R = de romp, allemaal in dezelfde coordinaten. */
+  function lijnen(poly, R, gx, gy) {
+    var ts = gx.slice(1, -1), to = gy.slice(1, -1), xs = {}, ys = {}, r = [];
+    ts.forEach(function (g) { xs[g.tok] = xVan(R, g.f); });
+    to.forEach(function (g) { ys[g.tok] = yVan(R, g.f); });
+    ts.forEach(function (g) {
+      var x = xs[g.tok], s = snijV(poly, x) || [R.yt, R.yb], ya = s[1], yb = s[0], o = g.o || {};
+      if (o.begin && ys[o.begin] !== undefined && ys[o.begin] > s[0] && ys[o.begin] < s[1]) ya = ys[o.begin];
+      if (o.eind && ys[o.eind] !== undefined && ys[o.eind] > s[0] && ys[o.eind] < s[1]) yb = ys[o.eind];
+      if (ya - yb < EPS) { ya = s[1]; yb = s[0]; }
+      r.push({ id: g.tok, soort: 'TS', o: o, x1: x, y1: ya, x2: x, y2: yb, f: g.f, heel: ya === s[1] && yb === s[0] });
+    });
+    to.forEach(function (g) {
+      var y = ys[g.tok], s = snijU(poly, y) || [R.x1, R.x2], xa = s[0], xb = s[1], o = g.o || {};
+      if (o.begin && xs[o.begin] !== undefined && xs[o.begin] > s[0] && xs[o.begin] < s[1]) xa = xs[o.begin];
+      if (o.eind && xs[o.eind] !== undefined && xs[o.eind] > s[0] && xs[o.eind] < s[1]) xb = xs[o.eind];
+      if (xb - xa < EPS) { xa = s[0]; xb = s[1]; }
+      r.push({ id: g.tok, soort: 'TO', o: o, x1: xa, y1: y, x2: xb, y2: y, f: g.f, heel: xa === s[0] && xb === s[1] });
+    });
+    return r;
+  }
+  /** De vakken: het kozijn verdeeld door de lijnen. Elk vak: { cellen: [[x1,y1,x2,y2]], kader, c (punt in het vak) }. */
+  function vakken(poly, segs) {
+    var K = kader(poly), tol = Math.max(K[2] - K[0], K[3] - K[1]) * 1e-4;
+    function uniek(l) { l.sort(function (a, b) { return a - b; }); return l.filter(function (x, i) { return !i || x - l[i - 1] > tol; }); }
+    var xs = uniek([K[0], K[2]].concat(segs.filter(function (s) { return s.soort === 'TS'; }).map(function (s) { return s.x1; })));
+    var ys = uniek([K[1], K[3]].concat(segs.filter(function (s) { return s.soort === 'TO'; }).map(function (s) { return s.y1; })));
+    var nx = xs.length - 1, ny = ys.length - 1, ouder = [], cel = [], i, j;
+    function zoek(a) { while (ouder[a] !== a) { ouder[a] = ouder[ouder[a]]; a = ouder[a]; } return a; }
+    function samen(a, b) { a = zoek(a); b = zoek(b); if (a !== b) ouder[b] = a; }
+    for (j = 0; j < ny; j++) for (i = 0; i < nx; i++) {
+      var id = j * nx + i, x1 = xs[i], x2 = xs[i + 1], y1 = ys[j], y2 = ys[j + 1];
+      var proef = [[(x1 + x2) / 2, (y1 + y2) / 2], [x1 + (x2 - x1) * .2, y1 + (y2 - y1) * .2], [x1 + (x2 - x1) * .8, y1 + (y2 - y1) * .2], [x1 + (x2 - x1) * .2, y1 + (y2 - y1) * .8], [x1 + (x2 - x1) * .8, y1 + (y2 - y1) * .8]];
+      var punt = proef.filter(function (p) { return inVeelhoek(p[0], p[1], poly); })[0];
+      ouder[id] = id;
+      cel[id] = punt ? { r: [x1, y1, x2, y2], p: punt, opp: (x2 - x1) * (y2 - y1) } : null;
+    }
+    function dicht(soort, as, plek, lo, hi) {
+      var m = (lo + hi) / 2;
+      return segs.some(function (s) {
+        if (s.soort !== soort) return false;
+        if (soort === 'TS') return Math.abs(s.x1 - plek) <= tol && m > Math.min(s.y1, s.y2) && m < Math.max(s.y1, s.y2);
+        return Math.abs(s.y1 - plek) <= tol && m > Math.min(s.x1, s.x2) && m < Math.max(s.x1, s.x2);
+      });
+    }
+    for (j = 0; j < ny; j++) for (i = 0; i < nx; i++) {
+      var a = j * nx + i;
+      if (!cel[a]) continue;
+      if (i + 1 < nx && cel[a + 1] && !dicht('TS', 'x', xs[i + 1], ys[j], ys[j + 1])) samen(a, a + 1);
+      if (j + 1 < ny && cel[a + nx] && !dicht('TO', 'y', ys[j + 1], xs[i], xs[i + 1])) samen(a, a + nx);
+    }
+    var groep = {}, volg = [];
+    for (i = 0; i < nx * ny; i++) {
+      if (!cel[i]) continue;
+      var w = zoek(i);
+      if (!groep[w]) { groep[w] = { cellen: [], kader: [Infinity, Infinity, -Infinity, -Infinity], c: null, groot: 0 }; volg.push(w); }
+      var g = groep[w], c = cel[i];
+      g.cellen.push(c.r);
+      g.kader = [Math.min(g.kader[0], c.r[0]), Math.min(g.kader[1], c.r[1]), Math.max(g.kader[2], c.r[2]), Math.max(g.kader[3], c.r[3])];
+      if (c.opp > g.groot) { g.groot = c.opp; g.c = c.p; }
+    }
+    return volg.map(function (w) { var g = groep[w]; delete g.groot; return g; });
+  }
+  /** Het vak waar punt (x, y) in ligt (index), anders het dichtstbijzijnde. */
+  function vakBij(vs, x, y) {
+    var beste = -1, bd = Infinity;
+    vs.forEach(function (v, i) {
+      if (v.cellen.some(function (r) { return x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3]; })) { if (bd > 0) { beste = i; bd = 0; } return; }
+      var d = Math.hypot(v.c[0] - x, v.c[1] - y);
+      if (d < bd) { bd = d; beste = i; }
+    });
+    return beste;
+  }
+  /** Een nieuwe lijn uit twee geklikte punten: TO als hij meer liggend is, anders TS. Hij sluit aan op de kozijnlijn of de dichtstbijzijnde TS/TO.
+      Geeft { soort, f, begin, eind } (begin/eind '' = tot de kozijnlijn). */
+  function nieuweLijn(poly, R, segs, p1, p2) {
+    var liggend = Math.abs(p2[0] - p1[0]) >= Math.abs(p2[1] - p1[1]), soort = liggend ? 'TO' : 'TS';
+    var f = liggend ? (R.yb - (p1[1] + p2[1]) / 2) / (R.yb - R.yt) : ((p1[0] + p2[0]) / 2 - R.x1) / (R.x2 - R.x1);
+    [0.5, 1 / 3, 2 / 3, 0.25, 0.75].some(function (m) { if (Math.abs(f - m) < 0.015) { f = m; return true; } return false; });
+    f = Math.max(0.03, Math.min(0.97, f));
+    var plek = liggend ? yVan(R, f) : xVan(R, f), s = liggend ? snijU(poly, plek) : snijV(poly, plek);
+    if (!s) return null;
+    var stops = [{ w: s[0], tok: '' }, { w: s[1], tok: '' }];
+    segs.forEach(function (g) {
+      if (g.soort === soort) return;
+      if (liggend && plek > Math.min(g.y1, g.y2) && plek < Math.max(g.y1, g.y2)) stops.push({ w: g.x1, tok: g.id });
+      if (!liggend && plek > Math.min(g.x1, g.x2) && plek < Math.max(g.x1, g.x2)) stops.push({ w: g.y1, tok: g.id });
+    });
+    stops.sort(function (a, b) { return a.w - b.w; });
+    var a = liggend ? Math.min(p1[0], p2[0]) : Math.min(p1[1], p2[1]), b = liggend ? Math.max(p1[0], p2[0]) : Math.max(p1[1], p2[1]);
+    function dichtst(w, vanaf) { var r = null, d = Infinity; stops.forEach(function (x, i) { if (i < vanaf) return; var e = Math.abs(x.w - w); if (e < d) { d = e; r = i; } }); return r; }
+    var ia = dichtst(a, 0);
+    if (ia === stops.length - 1) ia = stops.length - 2;
+    var ib = dichtst(b, ia + 1);
+    var lo = stops[ia], hi = stops[ib];
+    // TS: begin = onder (grote y), eind = boven; TO: begin = links, eind = rechts
+    var begin = liggend ? lo.tok : hi.tok, eind = liggend ? hi.tok : lo.tok;
+    return { soort: soort, f: Math.round(f * 10000) / 10000, begin: begin, eind: eind };
+  }
+
+  // ------------------------------------------------------------------ vulling: het teken in een vak (lijnen, scharnierzijde = de punt van de driehoek)
+  /** Geeft { lijnen: [[[x,y],...]], gestippeld: bool, tekst } binnen kader r = [x1,y1,x2,y2]. */
+  function vulTeken(soort, r) {
+    var m = 0.08, w = r[2] - r[0], h = r[3] - r[1], x1 = r[0] + w * m, x2 = r[2] - w * m, y1 = r[1] + h * m, y2 = r[3] - h * m, xm = (x1 + x2) / 2, ym = (y1 + y2) / 2, l = [];
+    var links = [[x2, y1], [x1, ym], [x2, y2]], rechts = [[x1, y1], [x2, ym], [x1, y2]], onder = [[x1, y1], [xm, y2], [x2, y1]], boven = [[x1, y2], [xm, y1], [x2, y2]];
+    if (soort === 'Draaiend links' || soort === 'Deur links') l.push(links);
+    if (soort === 'Draaiend rechts' || soort === 'Deur rechts') l.push(rechts);
+    if (soort === 'Draai-kiep links') l.push(links, onder);
+    if (soort === 'Draai-kiep rechts') l.push(rechts, onder);
+    if (soort === 'Valraam') l.push(onder);
+    if (soort === 'Klepraam') l.push(boven);
+    if (soort === 'Schuifdeel') { var a = Math.min(w, h) * 0.12; l.push([[x1 + w * .15, ym], [x2 - w * .15, ym]], [[x2 - w * .15 - a, ym - a], [x2 - w * .15, ym], [x2 - w * .15 - a, ym + a]]); }
+    if (soort === 'Paneel') for (var i = 1; i < 6; i++) { var t = i / 6; l.push([[x1 + (x2 - x1) * t, y1], [x1, y1 + (y2 - y1) * t]], [[x2 - (x2 - x1) * (1 - t), y2], [x2, y1 + (y2 - y1) * t]]); }
+    return { lijnen: l, tekst: VULKORT[soort] || soort, deur: /^Deur/.test(soort) };
+  }
+
+  // ------------------------------------------------------------------ alles van een kozijn in een keer, in de coordinaten van de tekening (of genormaliseerd)
+  /** Voor een kozijn uit het scherm (met onderdelen): omtrek, romp, lijnen, vakken en vullingen. Met norm: alles in 0..1 van het kader van de omtrek. */
+  function indeling(k, poly, R) {
+    var geo = geoVan(k);
+    poly = poly || (k.pts && k.pts.length >= 3 ? k.pts : omtrek(geo));
+    R = R || rompVak(romp(geo));
+    var gx = M.grenzenMet(k, 'x'), gy = M.grenzenMet(k, 'y'), segs = lijnen(poly, R, gx, gy), vs = vakken(poly, segs);
+    var vul = k.onderdelen.filter(function (o) { return o.soort === 'Vulling'; }).map(function (o) {
+      var u = Number(o.vx), v = Number(o.vy);
+      if (!isFinite(u) || !isFinite(v)) { u = 0.5; v = 0.5; }
+      var x = xVan(R, u), y = yVan(R, v);
+      return { o: o, x: x, y: y, vak: vakBij(vs, x, y) };
+    });
+    vs.forEach(function (v, i) { var w = vul.filter(function (x) { return x.vak === i; }); v.vulling = w.length ? w[w.length - 1].o : null; });
+    return { geo: geo, poly: poly, R: R, lijnen: segs, vakken: vs, vullingen: vul };
+  }
+  /** Plek in de romp (u vanaf links, v vanaf onder) van een punt. */
+  function rompPlek(R, x, y) { return [Math.round((x - R.x1) / (R.x2 - R.x1) * 10000) / 10000, Math.round((R.yb - y) / (R.yb - R.yt) * 10000) / 10000]; }
+
+  // ------------------------------------------------------------------ opnieuw merken: per kolom, linksonder omhoog, dan de kolom rechts ernaast
+  /** items: [{ id, r: [x1,y1,x2,y2] }] (y omlaag). Geeft de ids in de volgorde van merken. */
+  function kolomVolgorde(items) {
+    var lijst = items.slice().sort(function (a, b) { return (a.r[0] + a.r[2]) - (b.r[0] + b.r[2]); }), kol = [];
+    // een kozijn hoort bij een kolom als het voor meer dan 60 % (van de smalste van de twee) boven of onder een kozijn van die kolom staat
+    lijst.forEach(function (it) {
+      var b = it.r[2] - it.r[0], beste = null, bo = 0;
+      kol.forEach(function (c) {
+        c.l.forEach(function (x) {
+          var o = (Math.min(x.r[2], it.r[2]) - Math.max(x.r[0], it.r[0])) / Math.max(1e-9, Math.min(b, x.r[2] - x.r[0]));
+          if (o > 0.6 && o > bo) { bo = o; beste = c; }
+        });
+      });
+      if (!beste) { beste = { x1: it.r[0], x2: it.r[2], l: [] }; kol.push(beste); }
+      beste.l.push(it);
+      beste.x1 = Math.min(beste.x1, it.r[0]); beste.x2 = Math.max(beste.x2, it.r[2]);
+    });
+    kol.sort(function (a, b) { return a.x1 - b.x1 || a.x2 - b.x2; });
+    var r = [];
+    kol.forEach(function (c) { c.l.sort(function (a, b) { return b.r[3] - a.r[3] || a.r[0] - b.r[0]; }).forEach(function (it) { r.push(it.id); }); });
+    return r;
+  }
+  function merkNummer(n) { return 'K' + (n < 10 ? '0' : '') + n; }
+
+  // ------------------------------------------------------------------ schaal van een tekening: mm per eenheid, liggend (x) en staand (y)
+  /** ky: hoeveel keer hoger de tekening getoond wordt dan hij is ingeladen (1 = niet uitgerekt). */
+  function ky(t) { var s = t && t.schaal; return s && s.x > 0 && s.y > 0 ? s.y / s.x : 1; }
+  /** De echte maat (mm) van een kader in tekeningeenheden, of null zonder schaal. */
+  function echteMaat(t, r) { var s = t && t.schaal; if (!s || !(s.x > 0) || !(s.y > 0)) return null; return [Math.round((r[2] - r[0]) * s.x), Math.round((r[3] - r[1]) * s.y)]; }
+  /** Nieuwe schaal uit twee punten (tekeningeenheden) en de echte afstand (mm). richting: 'beide' (gelijk), 'x' of 'y' (alleen die richting bijstellen). */
+  function nieuweSchaal(oud, p1, p2, mm, richting) {
+    var dx = Math.abs(p2[0] - p1[0]), dy = Math.abs(p2[1] - p1[1]);
+    if (!(mm > 0)) throw new Error('Typ de echte afstand in mm (een heel getal).');
+    if (richting === 'x') { if (dx <= 0) throw new Error('De twee punten liggen niet naast elkaar.'); return { x: mm / dx, y: oud && oud.y > 0 ? oud.y : mm / dx }; }
+    if (richting === 'y') { if (dy <= 0) throw new Error('De twee punten liggen niet boven elkaar.'); return { x: oud && oud.x > 0 ? oud.x : mm / dy, y: mm / dy }; }
+    var oudKy = oud && oud.x > 0 && oud.y > 0 ? oud.y / oud.x : 1, d = Math.hypot(dx, dy * oudKy);
+    if (d <= 0) throw new Error('Klik twee verschillende punten.');
+    return { x: mm / d, y: mm / d * oudKy };
+  }
+
+  window.Vorm = {
+    VULLINGEN: VULLINGEN, VULKORT: VULKORT,
+    kader: kader, inVeelhoek: inVeelhoek, snijV: snijV, snijU: snijU, isRechthoek: isRechthoek, normaal: normaal,
+    boogPunten: boogPunten, omtrek: omtrek, vormNaam: vormNaam, romp: romp, rompVak: rompVak, geoVan: geoVan, bovenBoog: bovenBoog, verschuif: verschuif, controleerGeo: controleerGeo,
+    xVan: xVan, yVan: yVan, lijnen: lijnen, vakken: vakken, vakBij: vakBij, nieuweLijn: nieuweLijn, vulTeken: vulTeken, indeling: indeling, rompPlek: rompPlek,
+    kolomVolgorde: kolomVolgorde, merkNummer: merkNummer, ky: ky, echteMaat: echteMaat, nieuweSchaal: nieuweSchaal
+  };
+})();
