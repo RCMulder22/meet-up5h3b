@@ -517,6 +517,14 @@ pre.meldingen { white-space: pre-wrap; background: var(--vlak2); padding: 10px; 
 /* 0.5 wens 20: kruismaat */
 .kz-tek .kz-kruis.klikbaar { cursor: pointer; }
 .kruis-regel { font-size: 14px; }
+/* 0.7 wens 13 en 14: roeden en rooster tekenen */
+.kz-tek .roede-punt { fill: var(--goud); stroke: #1f5fa8; stroke-width: 1.5; }
+.kz-tek .kz-roede.klikbaar, .kz-tek .kz-rooster.klikbaar { cursor: pointer; }
+.roede-tellers { display: flex; flex-wrap: wrap; gap: 10px 24px; margin: 8px 0; }
+.roede-teller { display: inline-flex; align-items: center; gap: 8px; }
+.roede-teller > span { min-width: 64px; }
+.roede-teller b { min-width: 24px; text-align: center; font-size: 20px; }
+.plat-klaar { margin: 4px 0 8px; }
 /* 0.5 wens 24: meer kozijnen gekozen */
 .meer-vak h2 { margin: 0; }
 /* 0.6 wens 18: de fase van een project; nieuw op de bouw, vervalt, afwijkend */

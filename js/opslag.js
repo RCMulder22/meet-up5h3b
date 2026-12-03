@@ -11,7 +11,7 @@
 'use strict';
 (function () {
   var M = window.Maten, V = window.Vorm, O = window.Opmeting;
-  var VERSIE = '0.6', FORMAAT = 1;
+  var VERSIE = '0.7', FORMAAT = 1;
   var KAN = 'KAN', BOUW = 'BOUW';
   var RE_ID = /^[A-Za-z0-9_\-]{6,64}$/;
   var RE_WERK = /^[A-Za-z0-9][A-Za-z0-9\-_.\/ ]{0,29}$/;
@@ -19,7 +19,7 @@
   var RE_BESTAND = /^[0-9a-f]{16,64}\.(png|jpg|json)$/;
   var STANDAARD_HERKENNING = { minB: 300, maxB: 6000, minH: 300, maxH: 4000 };
   var MAX_HIST = 100;
-  var EXTRA = ['f', 'begin', 'eind', 'vx', 'vy', 'vulling', 'tek', 'boogsoort', 'breedte', 'diepte', 'dieptemaat', 'dieptevanaf', 'hout', 'zijde', 'werk'];   // 0.4: onderdelen uit de tekening (plek van TS/TO, aansluiting, vulling); 0.5: werk (kruismaat binnen- of buitenwerks)
+  var EXTRA = ['f', 'begin', 'eind', 'vx', 'vy', 'vulling', 'tek', 'boogsoort', 'breedte', 'diepte', 'dieptemaat', 'dieptevanaf', 'hout', 'zijde', 'werk', 'staand', 'liggend', 'roedesoort', 'plek'];   // 0.4: onderdelen uit de tekening (plek van TS/TO, aansluiting, vulling); 0.5: werk (kruismaat binnen- of buitenwerks); 0.7: roeden (staand, liggend, roedesoort) en de plek van een rooster
 
   /** De extra velden van een onderdeel (uit het scherm of een bestand) nakijken; geeft een schoon object. */
   function onderdeelExtra(w, soort) {
@@ -46,6 +46,26 @@
       r.vx = kx === undefined ? '' : kx; r.vy = ky === undefined ? '' : ky;
       r.werk = String(w.werk || 'binnen');
       if (r.werk !== 'binnen' && r.werk !== 'buiten') throw Fout('Kies bij de kruismaat binnenwerks of buitenwerks.');
+    }
+    if (soort === 'Roeden') {   // 0.7 wens 13: de roeden van een vak (punt vx/vy in het vak): aantal staand en liggend, gelijk verdeeld; breedte en soort mogen leeg
+      r.vx = deel(w.vx, -0.5, 1.5); r.vy = deel(w.vy, -0.5, 1.5);
+      if (r.vx === undefined || r.vy === undefined) throw Fout('Roeden zonder vak in het kozijn.');
+      ['staand', 'liggend'].forEach(function (x) {
+        var s = String(w[x] === undefined || w[x] === null ? '' : w[x]);
+        if (s && !/^\d+$/.test(s)) throw Fout('Het aantal roeden is een heel getal.');
+        var n = s ? parseInt(s, 10) : 0;
+        if (n > V.MAX_ROEDEN) throw Fout('Hooguit ' + V.MAX_ROEDEN + ' staande en ' + V.MAX_ROEDEN + ' liggende roeden per vak.');
+        r[x] = n;
+      });
+      if (!r.staand && !r.liggend) throw Fout('Roeden: minstens een staande of liggende roede (anders weghalen).');
+      if (w.breedte !== undefined) { var rb = String(w.breedte || ''); if (rb) rb = M.controleer({ label: 'Breedte roede', soort: 'getal' }, rb); r.breedte = rb; }
+      if (w.roedesoort !== undefined) { r.roedesoort = String(w.roedesoort || ''); if (r.roedesoort && V.ROEDESOORTEN.indexOf(r.roedesoort) < 0) throw Fout('Kies de soort roede: plakroede, glasdelend of in de spouw (of leeg).'); }
+    }
+    if (soort === 'Ventilatierooster') {   // 0.7 wens 14: het vak (punt vx/vy) en de plek (in het glas, op het kozijn, in de tussendorpel); een rooster van voor 0.7 heeft geen vak
+      var gx = deel(w.vx, -0.5, 1.5), gy = deel(w.vy, -0.5, 1.5);
+      if ((gx === undefined) !== (gy === undefined)) throw Fout('Een rooster met een halve plek in het kozijn.');
+      if (gx !== undefined) { r.vx = gx; r.vy = gy; }
+      if (w.plek !== undefined) { r.plek = String(w.plek || ''); if (r.plek && V.ROOSTERPLEKKEN.indexOf(r.plek) < 0) throw Fout('Kies de plek van het rooster: in het glas, op het kozijn of in de tussendorpel.'); }
     }
     if (soort === 'Ronding/boog') {   // wens 12: boog bovenop (op) of binnen de hoogte (in); f = de plek uit vrij tekenen (op: pijl als deel van de hoogte, in: aanzet vanaf onder)
       var fb = deel(w.f, 0.01, 0.99); if (fb !== undefined) r.f = fb;
@@ -196,7 +216,7 @@
     var velden = {};
     Object.keys(k.velden).forEach(function (s) { var v = k.velden[s]; velden[s] = { w: v.w, n: v.n, t: v.t, rol: v.rol, pc: v.pc || '' }; });
     return {
-      id: k.id, tekening: k.tekening, merk: k.merk, vorm: k.vorm, pts: kloon(k.pts), geo: k.geo ? kloon(k.geo) : null, aanzicht: k.aanzicht ? kloon(k.aanzicht) : null, velden: velden,
+      id: k.id, tekening: k.tekening, merk: k.merk, vorm: k.vorm, pts: kloon(k.pts), geo: k.geo ? kloon(k.geo) : null, aanzicht: k.aanzicht ? kloon(k.aanzicht) : null, muur: k.muur ? kloon(k.muur) : null, velden: velden,
       onderdelen: lijstOp(k.onderdelen).filter(function (o) { return !o.weg; }).map(function (o) {
         var r = { id: o.id, soort: o.soort, positie: o.positie, vanaf: o.vanaf, opm: o.opm, n: o.n, t: o.t, rol: o.rol };
         EXTRA.forEach(function (x) { if (o[x] !== undefined && o[x] !== '') r[x] = o[x]; });
@@ -433,6 +453,14 @@
     var ander = actieveKozijnen(p).filter(function (k) { return k.id !== behalve && String(k.merk).toLowerCase() === merk.toLowerCase(); })[0];
     if (ander) throw Fout('Merk ' + merk + ' bestaat al in dit project.');
   }
+  /** 0.7 (wens 11-rest): de buitenzijde van een nieuw kozijn in een plattegrond: van het midden van de andere kozijnen op die plattegrond af
+      (zonder andere kozijnen: van het midden van de tekening af). Een klik op het pijltje draait hem om. */
+  function muurVoorstel(p, t, k) {
+    var c = [0, 0], n = 0;
+    actieveKozijnen(p).forEach(function (x) { if (x.tekening !== t.id || x.id === k.id) return; var r = V.kader(x.pts); c[0] += (r[0] + r[2]) / 2; c[1] += (r[1] + r[3]) / 2; n++; });
+    c = n ? [c[0] / n, c[1] / n] : [t.w / 2, t.h / 2];
+    return V.standaardMuur(V.geoVan(k), c, [t.w / 2, t.h / 2]);
+  }
   /** Een kozijn aanmaken. Kantoor: altijd. 0.6 (wens 18): de bouw ook, als het project vrijgegeven is; het krijgt het volgende vrije merk en "nieuw op de bouw". */
   function kozijnMaken(rol, d) {
     var p = projectVan(d.tekening, 'tekeningen'), t = moetTekening(p, d.tekening);
@@ -447,6 +475,7 @@
     var id = 'Z' + rnd(12);
     var k = { id: id, gemaakt: nuIso(), gm: gm(), tekening: t.id, merk: merk, vorm: c.vorm, pts: c.pts, weg: false, n: ++p.n, velden: {}, onderdelen: {}, fotos: {}, opmerkingen: {} };
     if (c.geo) k.geo = c.geo;
+    if (t.gebruik === 'plattegrond') k.muur = muurVoorstel(p, t, k);   // 0.7: de buitenzijde, voorstel: van het midden van de andere kozijnen af
     if (rol === BOUW) k.bouw = true;
     else if (fase(p) !== 'voorbereiding') zetVoor(k);   // kantoor na de vrijgave: een nieuw kozijn is meteen voorbereid
     meta(k, rol); nieuweVersie(k);
@@ -465,9 +494,10 @@
     var c = controleerPunten({ geo: V.verschuif(g, dx, dy) }, t), merk = volgendMerk(p), id = 'Z' + rnd(12);
     var n = { id: id, gemaakt: nuIso(), gm: gm(), tekening: t.id, merk: merk, vorm: c.vorm, pts: c.pts, geo: c.geo, weg: false, n: ++p.n, velden: {}, onderdelen: {}, fotos: {}, opmerkingen: {} };
     if (k.aanzicht) n.aanzicht = kloon(k.aanzicht);
+    if (k.muur) n.muur = kloon(k.muur);   // 0.7: de buitenzijde gaat mee
     meta(n, rol); nieuweVersie(n);
     var nieuwId = {};
-    Object.keys(k.onderdelen).forEach(function (oid) { var o = k.onderdelen[oid]; if (!o.weg && ['TS', 'TO', 'Ronding/boog', 'Vulling'].indexOf(o.soort) >= 0) nieuwId[oid] = 'o' + rnd(12); });
+    Object.keys(k.onderdelen).forEach(function (oid) { var o = k.onderdelen[oid]; if (!o.weg && (['TS', 'TO', 'Ronding/boog', 'Vulling', 'Roeden'].indexOf(o.soort) >= 0 || (o.soort === 'Ventilatierooster' && o.vx !== undefined))) nieuwId[oid] = 'o' + rnd(12); });   // 0.7: ook roeden en een getekend rooster
     Object.keys(nieuwId).forEach(function (oid) {
       var o = k.onderdelen[oid], x = { id: nieuwId[oid], gm: gm(), soort: o.soort, positie: '', vanaf: o.vanaf || '', opm: o.opm || '', weg: false, tek: true, n: ++p.n };
       EXTRA.forEach(function (e) { if (o[e] !== undefined && e !== 'tek') x[e] = o[e]; });
@@ -520,12 +550,27 @@
   }
   /** De vorm van een kozijn. Kantoor: alles. 0.5 (wens 15, Stretch in het invulblad): ook de bouw past de vorm aan (geo), of het aanzicht van een kozijn uit een plattegrond. */
   function kozijnVorm(rol, d) {
-    if (!d.geo && d.aanzicht === undefined) moetKantoor(rol);
+    if (!d.geo && d.aanzicht === undefined && !d.omdraaien) moetKantoor(rol);
     var p = projectVan(d.id, 'kozijnen'), k = moetKozijn(p, d.id);
     // 0.6 (wens 18): kantoor na de vrijgave: een nieuwe voorbereiding, behalve bij een kozijn dat de bouw al heeft aangepast (melding, niets overschreven)
     var kantoorVoor = rol === KAN && !!k.voor;
     if (kantoorVoor && bouwVeranderd(k)) throw nietOverschrijven(k);
-    if (d.aanzicht !== undefined) {
+    if (d.omdraaien) {   // 0.7 (wens 11-rest): de buitenzijde omdraaien (klik op het pijltje): links en rechts wisselen, dus het aanzicht en de indeling spiegelen
+      var t0 = moetTekening(p, k.tekening);
+      if (t0.gebruik !== 'plattegrond') throw Fout('De buitenzijde draai je om bij een kozijn in een plattegrond.');
+      var oud = k.muur ? k.muur.n : V.muurOud(k), spiegel = !!k.muur || V.muurOud(k)[1] === 1;   // een liggend kozijn van voor 0.7 had buiten = onder; een staand had nog geen goede links/rechts
+      k.muur = { n: [-oud[0] || 0, -oud[1] || 0] };
+      if (spiegel) {
+        if (k.aanzicht) k.aanzicht = { hoeken: k.aanzicht.hoeken.map(function (q) { return [Math.round((1 - q[0]) * 10000) / 10000, q[1]]; }) };
+        Object.keys(k.onderdelen).forEach(function (oid) {
+          var o = k.onderdelen[oid];
+          if (o.weg || ['TS', 'TO', 'Vulling', 'Kruismaat', 'Roeden', 'Ventilatierooster'].indexOf(o.soort) < 0) return;
+          var s = V.spiegelOnderdeel(o), anders = false;
+          ['f', 'begin', 'eind', 'vx', 'vulling', 'vanaf'].forEach(function (x) { if (s[x] !== o[x]) { anders = true; if (s[x] === undefined) delete o[x]; else o[x] = s[x]; } });
+          if (anders) { o.n = ++p.n; meta(o, rol); nieuweVersie(o); }
+        });
+      }
+    } else if (d.aanzicht !== undefined) {
       if (d.aanzicht === null) delete k.aanzicht;
       else { var a = V.controleerAanzicht(d.aanzicht); if (!a) throw Fout('Het aanzicht van het kozijn klopt niet.'); k.aanzicht = a; }
     } else {
@@ -658,7 +703,7 @@
     if (soort === 'onderdeel') {
       var oid = String(w.oid || ''), os = String(w.onderdeel || ''), vanaf = String(w.vanaf || '');
       if (!RE_ID.test(oid)) throw Fout('Een onderdeel zonder geldig nummer.');
-      if (M.ALLE_ONDERDELEN.indexOf(os) < 0) throw Fout('Kies het soort onderdeel (TO, TS, ronding/boog, ventilatierooster, vulling).');
+      if (M.ALLE_ONDERDELEN.indexOf(os) < 0) throw Fout('Kies het soort onderdeel (TO, TS, ronding/boog, ventilatierooster, vulling, roeden).');
       if (vanaf && M.VANAF.indexOf(vanaf) < 0) throw Fout('Kies vanaf waar de positie gemeten is.');
       var pos = String(w.positie || '');
       if (pos) pos = M.controleer({ label: 'Positie', soort: 'getal' }, pos);
@@ -829,7 +874,7 @@
     a.v = b.v; a.hist = samenH(a.hist, b.hist); a.t = b.t; a.rol = b.rol; a.pc = b.pc;
     if (p) a.n = ++p.n;
   }
-  var VELD_W = ['w'], OND = ['soort', 'positie', 'vanaf', 'opm', 'weg'].concat(EXTRA), KOZ = ['merk', 'vorm', 'pts', 'geo', 'aanzicht'], TEK = ['naam', 'schaal', 'gebruik'], INFO = ['werknummer', 'adres', 'omschrijving', 'archief'];
+  var VELD_W = ['w'], OND = ['soort', 'positie', 'vanaf', 'opm', 'weg'].concat(EXTRA), KOZ = ['merk', 'vorm', 'pts', 'geo', 'aanzicht', 'muur'], TEK = ['naam', 'schaal', 'gebruik'], INFO = ['werknummer', 'adres', 'omschrijving', 'archief'];
 
   function schoonTekst(s, max) { s = String(s === null || s === undefined ? '' : s); return s.length > max ? s.substring(0, max) : s; }
   /** Het project uit een bestand nakijken: ids, teksten, getallen. Wat niet klopt gaat eruit, met een melding. */
@@ -867,11 +912,12 @@
         if (!RE_ID.test(s) || !o || M.ALLE_ONDERDELEN.indexOf(o.soort) < 0) { delete k.onderdelen[s]; return; }
         o.id = s; o.positie = /^\d{0,5}$/.test(String(o.positie || '')) ? String(o.positie || '') : ''; o.vanaf = M.VANAF.indexOf(o.vanaf) >= 0 ? o.vanaf : ''; o.opm = schoonTekst(o.opm, 300); o.weg = !!o.weg;
         var ex = null;
-        try { ex = onderdeelExtra(o, o.soort); } catch (e) { if (o.soort === 'Vulling') { delete k.onderdelen[s]; meldingen.push('Kozijn ' + k.merk + ': een vulling uit het bestand klopt niet en is overgeslagen.'); return; } ex = {}; }
+        try { ex = onderdeelExtra(o, o.soort); } catch (e) { if (o.soort === 'Vulling' || o.soort === 'Roeden') { delete k.onderdelen[s]; meldingen.push('Kozijn ' + k.merk + ': een vulling uit het bestand klopt niet en is overgeslagen.'); return; } ex = {}; }
         EXTRA.forEach(function (x) { delete o[x]; if (ex[x] !== undefined) o[x] = ex[x]; });
       });
       if (k.geo) { try { var t = doc.tekeningen[k.tekening]; k.geo = V.controleerGeo(k.geo, t.w, t.h); k.pts = V.omtrek(k.geo); k.vorm = V.vormNaam(k.geo); } catch (e) { delete k.geo; } }
       if (k.aanzicht) { k.aanzicht = V.controleerAanzicht(k.aanzicht); if (!k.aanzicht) delete k.aanzicht; }   // 0.5: het aanzicht van een kozijn uit een plattegrond
+      if (k.muur) { k.muur = V.controleerMuur(k.muur); if (!k.muur) delete k.muur; }   // 0.7: de buitenzijde van een kozijn uit een plattegrond
       // 0.6: de vaste kopie van kantoor, nieuw op de bouw, vervalt
       if (k.voor) { var tv = doc.tekeningen[k.tekening]; k.voor = O.controleerVoor(k.voor, tv.w, tv.h); if (!k.voor) { delete k.voor; meldingen.push('Kozijn ' + k.merk + ': de voorbereiding uit het bestand klopt niet en is overgeslagen.'); } }
       if (k.bouw !== undefined) { if (k.bouw) k.bouw = true; else delete k.bouw; }

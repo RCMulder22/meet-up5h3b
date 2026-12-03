@@ -97,7 +97,7 @@
 
   /** Zet het voorbeeldproject op dit toestel. Geeft het id van project 99101. */
   function laad() {
-    var I = Lokaal.intern, p1, tGevel, tPlat, tAchter, kz = [], kp1, ka = [];
+    var I = Lokaal.intern, p1, tGevel, tPlat, tAchter, kz = [], kp1, kp3, ka = [];
     teller = 0;
     var al = I.standVoor(KAN).projecten.filter(function (p) { return p.werknummer === '99101' || p.werknummer === '99102'; });
     if (al.length) return Promise.reject(new Error('Het voorbeeldproject staat al op dit toestel (99101). Verwijder het eerst (project openen > Van dit toestel) of kies Alles wissen onder Instellingen.'));
@@ -129,8 +129,9 @@
       kp1 = j.id;
       return I.kozijnMaken(KAN, { tekening: tPlat, merk: 'P2', vorm: 'rechthoek', pts: rhPts(1150, 140, 1450, 162) });
     }).then(function () {
-      return I.kozijnMaken(KAN, { tekening: tPlat, merk: 'P3', vorm: 'rechthoek', pts: rhPts(1840, 760, 1862, 1000) });
-    }).then(function () {
+      return I.kozijnMaken(KAN, { tekening: tPlat, merk: 'P3', vorm: 'rechthoek', pts: rhPts(1840, 760, 1862, 1000) });   // 0.7: langs een staande muur (buitenzijde rechts)
+    }).then(function (j) {
+      kp3 = j.id;
       var s = ACHTER_S;
       function pr(x, y, w, h) { return rhPts(x * s, (595 - y - h) * s, (x + w) * s, (595 - y) * s); }
       return I.kozijnMaken(KAN, { tekening: tAchter, merk: 'A1', vorm: 'rechthoek', pts: pr(120, 120, 90, 160) })
@@ -172,22 +173,28 @@
             V(k7, 'b_boven', '1205'), V(k7, 'h_links', '1102'), V(k7, 'o.vb-o-000005.pijl', '248'), V(k7, 'materiaal', 'hout')]);
         })
         .then(function () { return sync(KAN, [V(kp1, 'materiaal', 'kunststof'), { wid: 'vb-opm-0003', soort: 'opmerking', kozijn: kp1, mid: 'vb-m-000003', tekst: 'Kantoor: klant wil hier een draaikiepraam.' }]); });
-    }).then(function () { return keten06(I, p1, tGevel, kz, ka); }).then(function () { return p1; });
+    }).then(function () { return keten06(I, p1, tGevel, kz, ka, kp3); }).then(function () { return p1; });
   }
   /** 0.6 (wens 16-18): kantoor schaalt de voorgevel, bereidt de achtergevel voor en geeft vrij; daarna meet de bouw in met een paar afwijkingen:
       A1 een TS erbij en een andere vulling, A2 een sprong in de onderzijde (Stretch deel), A3 vervalt, een nieuw kozijn op de voorgevel,
       en de deur (K01) is gemeten 54 mm breder dan de tekening. Het project blijft op Vrijgegeven: Inmeten afronden doet de gebruiker zelf. */
-  function keten06(I, p1, tGevel, kz, ka) {
+  function keten06(I, p1, tGevel, kz, ka, p3) {
     var a1 = ka[0], a2 = ka[1], a3 = ka[2], ts2 = 'vb-o-000010', vul1 = 'vb-o-000011';
     function n(kid, oid) { return Lokaal.L.projecten[p1].kozijnen[kid].onderdelen[oid].n; }
     return I.tekeningSchaal(KAN, { id: tGevel, x: 1, y: 1 }).then(function () {   // de DXF is in mm: 1 eenheid = 1 mm
       return sync(KAN, [{ wid: 'vb-ond-0010', soort: 'onderdeel', kozijn: a2, oid: ts2, onderdeel: 'TS', positie: '', vanaf: 'links', opm: '', f: 0.5, begin: '', eind: '', tek: true, basis: 0 },
-        { wid: 'vb-ond-0011', soort: 'onderdeel', kozijn: a1, oid: vul1, onderdeel: 'Vulling', positie: '', vanaf: '', opm: '', vx: 0.5, vy: 0.5, vulling: 'Vast glas', tek: true, basis: 0 }]);
+        { wid: 'vb-ond-0011', soort: 'onderdeel', kozijn: a1, oid: vul1, onderdeel: 'Vulling', positie: '', vanaf: '', opm: '', vx: 0.5, vy: 0.5, vulling: 'Vast glas', tek: true, basis: 0 },
+        // 0.7: A2 rechts een kruisroede (1 staand, 1 liggend), A1 een rooster boven in het glas; P3 (staande muur) een TS en een draaiend deel
+        { wid: 'vb-ond-0020', soort: 'onderdeel', kozijn: a2, oid: 'vb-o-000020', onderdeel: 'Roeden', positie: '', vanaf: '', opm: '', vx: 0.75, vy: 0.5, staand: 1, liggend: 1, roedesoort: 'plakroede', tek: true, basis: 0 },
+        { wid: 'vb-ond-0021', soort: 'onderdeel', kozijn: a1, oid: 'vb-o-000021', onderdeel: 'Ventilatierooster', positie: '', vanaf: '', opm: 'zelfregelend', vx: 0.5, vy: 0.5, plek: 'glas', tek: true, basis: 0 }].concat(p3 ? [
+        { wid: 'vb-ond-0022', soort: 'onderdeel', kozijn: p3, oid: 'vb-o-000022', onderdeel: 'TS', positie: '', vanaf: 'links', opm: '', f: 0.5, begin: '', eind: '', tek: true, basis: 0 },
+        { wid: 'vb-ond-0023', soort: 'onderdeel', kozijn: p3, oid: 'vb-o-000023', onderdeel: 'Vulling', positie: '', vanaf: '', opm: '', vx: 0.25, vy: 0.5, vulling: 'Draaiend links', tek: true, basis: 0 }] : []));
     }).then(function () {
       return I.projectVrijgeven(KAN, { id: p1 });
     }).then(function () {
       // de bouw: A1 een tussenstijl erbij (gemeten) en de vulling is draai-kiep; A3 is dichtgemetseld
       return sync(BOUW, [{ wid: 'vb-ond-0012', soort: 'onderdeel', kozijn: a1, oid: 'vb-o-000012', onderdeel: 'TS', positie: '820', vanaf: 'links', opm: 'stond niet op de tekening', basis: 0 },
+        { wid: 'vb-ond-0024', soort: 'onderdeel', kozijn: a2, oid: 'vb-o-000024', onderdeel: 'Roeden', positie: '', vanaf: '', opm: 'ook links roeden', vx: 0.25, vy: 0.5, staand: 2, liggend: 0, roedesoort: 'plakroede', basis: 0 },
         { wid: 'vb-ond-0013', soort: 'onderdeel', kozijn: a1, oid: vul1, onderdeel: 'Vulling', positie: '', vanaf: '', opm: '', vulling: 'Draai-kiep links', basis: n(a1, vul1) },
         V(a1, 'b_boven', '1745'), V(a1, 'h_links', '3080'), V(a1, 'materiaal', 'hout')]);
     }).then(function () {

@@ -273,6 +273,8 @@
   /** Voor een kozijn uit het scherm (met onderdelen): omtrek, romp, lijnen, vakken en vullingen. Met norm: alles in 0..1 van het kader van de omtrek. */
   function indeling(k, poly, R) {
     var geo = geoVan(k);
+    // 0.7 (wens 11-rest): een kozijn uit een plattegrond met een buitenzijde (muur): de indeling is die van het aanzicht (0..1), niet van het bovenaanzicht
+    if (!poly && k.muur && k.muur.n) { poly = aanzichtVan(k).map(function (p) { return [p[0], p[1]]; }); R = R || { x1: 0, x2: 1, yt: 0, yb: 1 }; }
     poly = poly || (k.pts && k.pts.length >= 3 ? k.pts : omtrek(geo));
     R = R || rompVak(romp(geo));
     var gx = M.grenzenMet(k, 'x'), gy = M.grenzenMet(k, 'y'), segs = lijnen(poly, R, gx, gy), vs = vakken(poly, segs);
@@ -349,7 +351,7 @@
     if (LR[o.vanaf]) r.vanaf = LR[o.vanaf];
     if (soort === 'TS' && isGetal(o.f)) r.f = r4(1 - Number(o.f));
     if (soort === 'TO') { delete r.begin; delete r.eind; if (o.eind !== undefined) r.begin = o.eind; if (o.begin !== undefined) r.eind = o.begin; }
-    if ((soort === 'Vulling' || soort === 'Kruismaat') && isGetal(o.vx)) r.vx = r4(1 - Number(o.vx));
+    if ((soort === 'Vulling' || soort === 'Kruismaat' || soort === 'Roeden' || soort === 'Ventilatierooster') && isGetal(o.vx)) r.vx = r4(1 - Number(o.vx));   // 0.7: roeden en rooster horen bij hun vak
     if (soort === 'Vulling' && o.vulling) r.vulling = spiegelNaam(o.vulling);
     return r;
   }
@@ -464,7 +466,7 @@
         var f = o.soort === 'TS' ? cl((xVan(Ro, Number(o.f)) - Rn.x1) / (Rn.x2 - Rn.x1), 0.03, 0.97) : cl((Rn.yb - yVan(Ro, Number(o.f))) / (Rn.yb - Rn.yt), 0.03, 0.97);
         if (Math.abs(f - Number(o.f)) > 1e-4) r.push({ o: o, f: f });
       }
-      if ((o.soort === 'Vulling' || o.soort === 'Kruismaat') && isGetal(o.vx) && isGetal(o.vy)) {
+      if ((o.soort === 'Vulling' || o.soort === 'Kruismaat' || o.soort === 'Roeden' || o.soort === 'Ventilatierooster') && isGetal(o.vx) && isGetal(o.vy)) {
         var vx = cl((xVan(Ro, Number(o.vx)) - Rn.x1) / (Rn.x2 - Rn.x1), 0.01, 0.99), vy = cl((Rn.yb - yVan(Ro, Number(o.vy))) / (Rn.yb - Rn.yt), 0.01, 0.99);
         if (Math.abs(vx - Number(o.vx)) > 1e-4 || Math.abs(vy - Number(o.vy)) > 1e-4) r.push({ o: o, vx: vx, vy: vy });
       }
@@ -490,7 +492,140 @@
     });
   }
 
+  // ------------------------------------------------------------------ 0.7 wens 13: roeden, per vak gelijk verdeeld
+  var ROEDESOORTEN = ['plakroede', 'glasdelend', 'in de spouw'];
+  var MAX_ROEDEN = 9;
+  function telRoeden(x) { var n = Math.round(Number(x)); return isFinite(n) && n > 0 ? Math.min(MAX_ROEDEN, n) : 0; }
+  /** De roeden van een kozijn, elk bij zijn vak (punt vx/vy in de romp; indeling I). */
+  function roedenVan(k, I) {
+    return k.onderdelen.filter(function (o) { return o.soort === 'Roeden'; }).map(function (o) {
+      var vak = isGetal(o.vx) && isGetal(o.vy) ? vakBij(I.vakken, xVan(I.R, Number(o.vx)), yVan(I.R, Number(o.vy))) : -1;
+      return { o: o, vak: vak, staand: telRoeden(o.staand), liggend: telRoeden(o.liggend) };
+    });
+  }
+  /** De plekken (0..1 van het vak, staand vanaf links, liggend vanaf onder) van n roeden: gelijk verdeeld, of op de maat als die er is.
+      mm = [maat 1, maat 2, ...] (hart vanaf links/onder van het vak, of null); lengte = de breedte/hoogte van het vak in mm (of null). De maat is leidend. */
+  function roedePlekken(n, mm, lengte) {
+    var r = [];
+    for (var i = 1; i <= n; i++) {
+      var m = mm && mm[i - 1], f = i / (n + 1);
+      if (m && lengte > 0 && m < lengte) f = m / lengte;
+      r.push(r4(f));
+    }
+    return r.sort(function (a, b) { return a - b; });
+  }
+  /** De lijnstukken van de roeden in een vak met kader r = [x1, y1, x2, y2] (y omlaag). plekS / plekL = roedePlekken. */
+  function roedeLijnen(r, plekS, plekL) {
+    var l = [];
+    (plekS || []).forEach(function (f) { var x = r[0] + f * (r[2] - r[0]); l.push({ soort: 'staand', x1: x, y1: r[1], x2: x, y2: r[3] }); });
+    (plekL || []).forEach(function (f) { var y = r[3] - f * (r[3] - r[1]); l.push({ soort: 'liggend', x1: r[0], y1: y, x2: r[2], y2: y }); });
+    return l;
+  }
+  /** Een ruw getekende roede (twee punten, zelfde coordinaten als de indeling I): in welk vak, staand of liggend. Geeft { vak, soort, vx, vy } of null. */
+  function nieuweRoede(I, p1, p2) {
+    var m = [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2], vi = vakBij(I.vakken, m[0], m[1]);
+    if (vi < 0) return null;
+    var v = I.vakken[vi];
+    if (!v.cellen.some(function (r) { return m[0] >= r[0] && m[0] <= r[2] && m[1] >= r[1] && m[1] <= r[3]; })) return null;
+    var c = rompPlek(I.R, v.c[0], v.c[1]);
+    return { vak: vi, soort: Math.abs(p2[0] - p1[0]) >= Math.abs(p2[1] - p1[1]) ? 'liggend' : 'staand', vx: c[0], vy: c[1] };
+  }
+
+  // ------------------------------------------------------------------ 0.7 wens 14: ventilatierooster over de hele vakbreedte, bovenin het vak
+  var ROOSTERPLEKKEN = ['glas', 'kozijn', 'tussendorpel'];
+  var ROOSTERNAAM = { glas: 'boven in het glas', kozijn: 'op het kozijn', tussendorpel: 'in de tussendorpel' };
+  /** Het vak van een rooster (index), of -1 voor een rooster zonder vak (zoals voor 0.7). */
+  function roosterVak(o, I) { return isGetal(o.vx) && isGetal(o.vy) ? vakBij(I.vakken, xVan(I.R, Number(o.vx)), yVan(I.R, Number(o.vy))) : -1; }
+
+  // ------------------------------------------------------------------ 0.7 wens 11-rest: de plattegrond langs elke muur (liggend, staand of schuin), met de buitenzijde
+  /** muur = { n: [nx, ny] }: de richting naar buiten in de tekening (y omlaag). Geeft een schone kopie of null. */
+  function controleerMuur(m) {
+    if (!m || !Array.isArray(m.n)) return null;
+    var x = Number(m.n[0]), y = Number(m.n[1]), L = Math.hypot(x, y);
+    if (!isFinite(L) || L < 1e-6) return null;
+    return { n: [r4(x / L), r4(y / L)] };
+  }
+  /** De hoeken waar de lange zijde uit volgt (een ellips: zijn kader). */
+  function platHoeken(geo) {
+    if (geo.soort === 'ellips') return [[geo.c[0] - geo.rx, geo.c[1] - geo.ry], [geo.c[0] + geo.rx, geo.c[1] - geo.ry], [geo.c[0] + geo.rx, geo.c[1] + geo.ry], [geo.c[0] - geo.rx, geo.c[1] + geo.ry]];
+    return geo.hoeken;
+  }
+  /** De richting van de lange zijde (eenheid; naar rechts, of omlaag als hij precies staat). */
+  function langeAs(h) {
+    var a = [1, 0], bl = -1;
+    for (var i = 0; i < h.length; i++) {
+      var p = h[i], q = h[(i + 1) % h.length], dx = q[0] - p[0], dy = q[1] - p[1], L = Math.hypot(dx, dy);
+      if (L > bl + EPS) { bl = L; a = [dx / L, dy / L]; }
+    }
+    if (a[0] < -EPS || (Math.abs(a[0]) <= EPS && a[1] < 0)) a = [-a[0], -a[1]];
+    return a;
+  }
+  /** De buitenzijde zoals een kozijn van voor 0.7 hem had (zonder muur): liggend = naar onder in de tekening, staand = naar rechts. */
+  function muurOud(k) { var a = langeAs(platHoeken(geoVan(k))); return Math.abs(a[0]) >= Math.abs(a[1]) ? [0, 1] : [1, 0]; }
+  /** Voorstel bij een nieuw kozijn: de buitenzijde wijst van het midden c (van de andere kozijnen op de plattegrond, of van de tekening) af. */
+  function standaardMuur(geo, c, reserve) {
+    var h = platHoeken(geo), a = langeAs(h), n = [-a[1], a[0]], z = zwaartepunt(h), K = kader(h), tol = Math.max(K[2] - K[0], K[3] - K[1]) * 0.25;
+    var d = (z[0] - c[0]) * n[0] + (z[1] - c[1]) * n[1];
+    if (Math.abs(d) < tol && reserve) d = (z[0] - reserve[0]) * n[0] + (z[1] - reserve[1]) * n[1];   // op een lijn met de andere kozijnen (dezelfde muur): dan van het midden van de tekening af
+    if (d < 0) n = [-n[0], -n[1]];
+    return { n: [r4(n[0]) || 0, r4(n[1]) || 0] };
+  }
+  /** Het assenkruis van een kozijn in de plattegrond: u = de breedte (van links naar rechts, gezien van buiten), n = naar buiten.
+      s0..s0+L langs u, t0..t0+D langs n (tekeningeenheden). n wordt haaks op de lange zijde gezet, aan de kant van muur.n. */
+  function muurFrame(k) {
+    if (!k.muur || !Array.isArray(k.muur.n)) return null;
+    var g = geoVan(k), h = platHoeken(g), a = langeAs(h), n0 = [-a[1], a[0]], m = k.muur.n;
+    var n = n0[0] * m[0] + n0[1] * m[1] < 0 ? [-n0[0], -n0[1]] : n0, u = [n[1], -n[0]];
+    var pts = k.pts && k.pts.length >= 3 ? k.pts : omtrek(g), s0 = Infinity, s1 = -Infinity, t0 = Infinity, t1 = -Infinity;
+    pts.forEach(function (p) { var s = p[0] * u[0] + p[1] * u[1], t = p[0] * n[0] + p[1] * n[1]; s0 = Math.min(s0, s); s1 = Math.max(s1, s); t0 = Math.min(t0, t); t1 = Math.max(t1, t); });
+    return { u: u, n: n, s0: s0, L: Math.max(EPS, s1 - s0), t0: t0, D: Math.max(EPS, t1 - t0) };
+  }
+  /** Punt in de tekening op (f langs de breedte, g langs de diepte vanaf binnen), beide 0..1. */
+  function framePunt(F, f, g) { var s = F.s0 + f * F.L, t = F.t0 + g * F.D; return [F.u[0] * s + F.n[0] * t, F.u[1] * s + F.n[1] * t]; }
+  /** Plek van een punt in het assenkruis: [f langs de breedte vanaf links, g langs de diepte vanaf binnen]. */
+  function framePlek(F, p) { return [((p[0] * F.u[0] + p[1] * F.u[1]) - F.s0) / F.L, ((p[0] * F.n[0] + p[1] * F.n[1]) - F.t0) / F.D]; }
+  /** De indeling zoals de plattegrond hem toont: de TS dwars op de muur, de vakken naast elkaar langs de muur (TO's zie je in een bovenaanzicht niet).
+      Zelfde vorm als indeling(), met frame, en per vak uv (de plek voor een vulling). */
+  function platIndeling(k) {
+    var F = muurFrame(k), geo = geoVan(k), poly = k.pts && k.pts.length >= 3 ? k.pts : omtrek(geo);
+    var gx = M.grenzenMet(k, 'x'), lijnenP = [], vs = [];
+    gx.slice(1, -1).forEach(function (g) {
+      var a = framePunt(F, g.f, 0), b = framePunt(F, g.f, 1);
+      lijnenP.push({ id: g.tok, soort: 'TS', o: g.o || {}, x1: a[0], y1: a[1], x2: b[0], y2: b[1], f: g.f, heel: true });
+    });
+    for (var i = 0; i + 1 < gx.length; i++) {
+      var f1 = gx[i].f, f2 = gx[i + 1].f, q = [framePunt(F, f1, 0), framePunt(F, f2, 0), framePunt(F, f2, 1), framePunt(F, f1, 1)];
+      vs.push({ cellen: [], kader: kader(q), c: framePunt(F, (f1 + f2) / 2, 0.5), hoeken: q, f1: f1, f2: f2, uv: [r4((f1 + f2) / 2), 0.5], vulling: null });
+    }
+    var vul = k.onderdelen.filter(function (o) { return o.soort === 'Vulling'; }).map(function (o) {
+      var u = isGetal(o.vx) ? Number(o.vx) : 0.5, vi = platVak({ vakken: vs }, u);
+      return { o: o, x: 0, y: 0, vak: vi };
+    });
+    vs.forEach(function (v, j) { var w = vul.filter(function (x) { return x.vak === j; }); v.vulling = w.length ? w[w.length - 1].o : null; });
+    return { geo: geo, poly: poly, R: rompVak(romp(geo)), lijnen: lijnenP, vakken: vs, vullingen: vul, frame: F };
+  }
+  /** Het vak (index) op plek f langs de breedte. */
+  function platVak(I, f) { var vs = I.vakken; for (var i = 0; i < vs.length; i++) if (f <= vs[i].f2 + 1e-9) return i; return vs.length - 1; }
+  /** Een lijn in de plattegrond: altijd een TS (dwars op de muur), op de plek langs de breedte van het midden van de lijn. Geeft { soort, f, begin, eind } of null. */
+  function platLijn(I, p1, p2) {
+    var F = I.frame, a = framePlek(F, p1), b = framePlek(F, p2), f = (a[0] + b[0]) / 2;
+    if (f < -0.05 || f > 1.05) return null;
+    [0.5, 1 / 3, 2 / 3, 0.25, 0.75].some(function (m) { if (Math.abs(f - m) < 0.015) { f = m; return true; } return false; });
+    f = Math.max(0.03, Math.min(0.97, f));
+    return { soort: 'TS', f: Math.round(f * 10000) / 10000, begin: '', eind: '' };
+  }
+  /** De echte maat van een kozijn in de plattegrond: [breedte, diepte] in mm langs de muur (of null zonder schaal of zonder muur). */
+  function platMaat(t, k) {
+    var s = t && t.schaal, F = muurFrame(k);
+    if (!s || !(s.x > 0) || !(s.y > 0) || !F) return null;
+    return [Math.round(F.L * Math.hypot(F.u[0] * s.x, F.u[1] * s.y)), Math.round(F.D * Math.hypot(F.n[0] * s.x, F.n[1] * s.y))];
+  }
+
   window.Vorm = {
+    ROEDESOORTEN: ROEDESOORTEN, MAX_ROEDEN: MAX_ROEDEN, telRoeden: telRoeden, roedenVan: roedenVan, roedePlekken: roedePlekken, roedeLijnen: roedeLijnen, nieuweRoede: nieuweRoede,
+    ROOSTERPLEKKEN: ROOSTERPLEKKEN, ROOSTERNAAM: ROOSTERNAAM, roosterVak: roosterVak,
+    controleerMuur: controleerMuur, langeAs: langeAs, muurOud: muurOud, standaardMuur: standaardMuur, muurFrame: muurFrame, framePunt: framePunt, framePlek: framePlek,
+    platIndeling: platIndeling, platVak: platVak, platLijn: platLijn, platMaat: platMaat,
     spiegelNaam: spiegelNaam, spiegelGeo: spiegelGeo, spiegelOnderdeel: spiegelOnderdeel, spiegelKozijn: spiegelKozijn, zijde: zijde,
     buitenNormaal: buitenNormaal, randRichting: randRichting, opschonen: opschonen, stretchGeheel: stretchGeheel, stretchDeel: stretchDeel, randStukken: randStukken, snap: snap,
     herrekenPlekken: herrekenPlekken, aanzichtVan: aanzichtVan, controleerAanzicht: controleerAanzicht, kruismaten: kruismaten,

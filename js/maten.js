@@ -35,7 +35,7 @@
   var STANDAARD_COMPLEET_01 = ['b_boven', 'b_midden', 'b_onder', 'h_links', 'h_midden', 'h_rechts', 'diag_1', 'diag_2', 'materiaal', 'dagkant_binnen', 'dagkant_buiten', 'onder_soort', 'borstwering_h'];
   var STANDAARD_COMPLEET = ['@binnen', '@buiten', 'b_midden', 'h_midden', 'diag_1', 'diag_2', 'materiaal', 'dagkant_binnen', 'dagkant_buiten', 'onder_soort', 'borstwering_h'];
   var ONDERDEEL_SOORTEN = ['TO', 'TS', 'Ronding/boog', 'Ventilatierooster'];
-  var ALLE_ONDERDELEN = ONDERDEEL_SOORTEN.concat(['Vulling', 'Kruismaat']);   // 0.4: de vakvulling (draaiend deel, vast glas ...) uit de tekening; 0.5: de kruismaat (wens 20)
+  var ALLE_ONDERDELEN = ONDERDEEL_SOORTEN.concat(['Vulling', 'Kruismaat', 'Roeden']);   // 0.4: de vakvulling (draaiend deel, vast glas ...) uit de tekening; 0.5: de kruismaat (wens 20); 0.7: de roeden per vak (wens 13)
   var VANAF = ['onder', 'boven', 'links', 'rechts'];
   var FOTO_SOORTEN = ['buiten', 'binnen', 'detail'];
 
@@ -46,7 +46,7 @@
   var SETNAAM = { bi: 'Binnen sponning', bu: 'Buiten sponning' };
   var TOLERANTIE = 2;
   var RE_KETTING = /^k\.(bi|bu)\.(boven|onder|links|rechts)\.([A-Za-z0-9_\-]{1,64})\.([A-Za-z0-9_\-]{1,64})$/;
-  var RE_OND = /^o\.([A-Za-z0-9_\-]{6,64})\.(pijl|bu_pijl|h|b|d1|d2)$/;   // 0.5: d1, d2 = de twee diagonalen van een kruismaat
+  var RE_OND = /^o\.([A-Za-z0-9_\-]{6,64})\.(pijl|bu_pijl|h|b|d1|d2|rs[1-9]|rl[1-9])$/;   // 0.5: d1, d2 = de twee diagonalen van een kruismaat; 0.7: rs1.., rl1.. = de plek van een staande / liggende roede in zijn vak
   // 0.5 (wens 15): de hoogte van een sprong in de omtrek (na Stretch deel), op de plek van een TS (onder/boven) of TO (links/rechts)
   var RE_SPRONG = /^s\.(bi|bu)\.(boven|onder|links|rechts)\.([A-Za-z0-9_\-]{1,64})$/;
   var LENGTE = { x: ['b_boven', 'b_onder', 'b_midden', 'bu_b_boven', 'bu_b_onder'], y: ['h_links', 'h_rechts', 'h_midden', 'bu_h_links', 'bu_h_rechts'] };
@@ -62,7 +62,8 @@
     if (m) return { sleutel: s, soort: 'getal', groep: SETNAAM[m[1]], label: SETNAAM[m[1]] + ' kettingmaat ' + m[2] };
     m = RE_OND.exec(s);
     if (m) return { sleutel: s, soort: 'getal', groep: 'Onderdelen', label: m[2] === 'pijl' ? 'Boog pijlhoogte binnen sponning' : m[2] === 'bu_pijl' ? 'Boog pijlhoogte buiten sponning' : m[2] === 'h' ? 'Ventilatierooster hoogte' : m[2] === 'b' ? 'Ventilatierooster breedte'
-      : m[2] === 'd1' ? 'Kruismaat D1 (linksonder - rechtsboven)' : 'Kruismaat D2 (linksboven - rechtsonder)' };
+      : m[2] === 'd1' ? 'Kruismaat D1 (linksonder - rechtsboven)' : m[2] === 'd2' ? 'Kruismaat D2 (linksboven - rechtsonder)'
+        : m[2].charAt(1) === 's' ? 'Staande roede ' + m[2].charAt(2) + ' (hart vanaf links van het vak)' : 'Liggende roede ' + m[2].charAt(2) + ' (hart vanaf onder van het vak)' };
     m = RE_SPRONG.exec(s);
     if (m) return { sleutel: s, soort: 'getal', groep: SETNAAM[m[1]], label: SETNAAM[m[1]] + ' sprong ' + m[2] + 'zijde' };
     return null;
@@ -212,6 +213,11 @@
     k.onderdelen.forEach(function (o) {
       if (o.soort === 'Ventilatierooster') actief['o.' + o.id + '.b'] = true;
       if (o.soort === 'Kruismaat') { actief['o.' + o.id + '.d1'] = true; actief['o.' + o.id + '.d2'] = true; }   // wens 20: extra referentie, telt niet voor compleet
+      if (o.soort === 'Roeden') {   // 0.7 wens 13: de roedeverdeling als hij niet gelijk is (mag leeg, telt niet voor compleet)
+        var ns = Math.min(9, Math.max(0, Math.round(Number(o.staand)) || 0)), nl = Math.min(9, Math.max(0, Math.round(Number(o.liggend)) || 0)), i;
+        for (i = 1; i <= ns; i++) actief['o.' + o.id + '.rs' + i] = true;
+        for (i = 1; i <= nl; i++) actief['o.' + o.id + '.rl' + i] = true;
+      }
     });
     var los = Object.keys(k.velden).filter(function (s) { return k.velden[s] && k.velden[s].w && isDyn(s) && !actief[s]; }).sort();
     return { gx: gx, gy: gy, zg: zg, groep: g, actief: actief, los: los, sprong: sp };
@@ -322,6 +328,7 @@
       if (o.soort === 'Ronding/boog') r.push('boog pijl binnen ' + (waarde(k, 'o.' + o.id + '.pijl') || '?') + ', buiten ' + (waarde(k, 'o.' + o.id + '.bu_pijl') || '?'));
       if (o.soort === 'Ventilatierooster') r.push('rooster h ' + (waarde(k, 'o.' + o.id + '.h') || '?') + (waarde(k, 'o.' + o.id + '.b') ? ', b ' + waarde(k, 'o.' + o.id + '.b') : ''));
       if (o.soort === 'Vulling' && o.vulling) r.push('vak: ' + o.vulling);
+      if (o.soort === 'Roeden') r.push('roeden ' + (Number(o.staand) || 0) + ' staand, ' + (Number(o.liggend) || 0) + ' liggend' + (o.roedesoort ? ' (' + o.roedesoort + ')' : ''));
       if (o.soort === 'Kruismaat') r.push('kruismaat ' + (o.vx !== undefined && o.vx !== '' ? 'vak' : 'kozijn') + ' ' + (o.werk === 'buiten' ? 'buitenwerks' : 'binnenwerks') + ' D1 ' + (waarde(k, 'o.' + o.id + '.d1') || '?') + ', D2 ' + (waarde(k, 'o.' + o.id + '.d2') || '?'));
     });
     return r.join(' | ');

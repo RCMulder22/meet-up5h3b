@@ -9,9 +9,12 @@
   var M = window.Maten, V = window.Vorm;
   var FASEN = ['voorbereiding', 'vrijgegeven', 'ingemeten'];
   var FASENAAM = { voorbereiding: 'Voorbereiding', vrijgegeven: 'Vrijgegeven', ingemeten: 'Ingemeten' };
-  var VORMSOORTEN = ['TS', 'TO', 'Ronding/boog', 'Vulling'];                         // wat bij de vorm hoort (de rest is meten)
-  var VORMVELDEN = ['soort', 'f', 'begin', 'eind', 'vx', 'vy', 'vulling', 'boogsoort'];
+  var VORMSOORTEN = ['TS', 'TO', 'Ronding/boog', 'Vulling', 'Roeden', 'Ventilatierooster'];   // wat bij de vorm hoort (de rest is meten); 0.7: roeden en rooster erbij
+  // Een 'voor' van 0.6 (zonder met07) kende geen roeden (die bestonden nog niet: dus geen) en bewaarde de roosters niet: die vergelijken we dan niet.
+  var VORMSOORTEN_06 = ['TS', 'TO', 'Ronding/boog', 'Vulling', 'Roeden'];
+  var VORMVELDEN = ['soort', 'f', 'begin', 'eind', 'vx', 'vy', 'vulling', 'boogsoort', 'staand', 'liggend', 'roedesoort', 'plek'];
   var VOORVELDEN = VORMVELDEN.concat(['breedte', 'diepte', 'dieptemaat', 'dieptevanaf', 'hout', 'positie', 'vanaf']);
+  function soortenVan(vo) { return vo && vo.met07 ? VORMSOORTEN : VORMSOORTEN_06; }
   var EXPORT_VERSIE = 1;                                                              // "opmeting": 1 in het exportbestand
   var STANDAARD_MM = 50;                                                              // afwijking van de maat uit de schaal: melden vanaf 50 mm
 
@@ -23,23 +26,24 @@
 
   // ------------------------------------------------------------------ de vaste kopie 'voor'
   /** De onderdelen die bij de vorm horen (TS, TO, boog, vulling), zonder weggehaalde, op volgorde van id. */
-  function vormOnderdelen(onderdelen, velden) {
-    return lijst(onderdelen).filter(function (o) { return o && !o.weg && VORMSOORTEN.indexOf(o.soort) >= 0; })
+  function vormOnderdelen(onderdelen, velden, soorten) {
+    soorten = soorten || VORMSOORTEN;
+    return lijst(onderdelen).filter(function (o) { return o && !o.weg && soorten.indexOf(o.soort) >= 0; })
       .map(function (o) { var r = { id: o.id }; (velden || VORMVELDEN).forEach(function (x) { r[x] = leeg(o[x]) ? null : o[x]; }); return r; })
       .sort(function (a, b) { return a.id < b.id ? -1 : a.id > b.id ? 1 : 0; });
   }
   /** De vaste kopie van de vorm van een kozijn (omtrek, aanzicht, TS/TO, boog, vullingen). tijd en id: om bij het delen de nieuwste te nemen. */
   function voorVan(k, tijd, id, volg) {
-    return { tijd: tijd, volg: Number(volg) || 0, id: id, geo: kloon(V.geoVan(k)), aanzicht: k.aanzicht ? kloon(k.aanzicht) : null, onderdelen: vormOnderdelen(k.onderdelen, VOORVELDEN) };
+    return { tijd: tijd, volg: Number(volg) || 0, id: id, geo: kloon(V.geoVan(k)), aanzicht: k.aanzicht ? kloon(k.aanzicht) : null, muur: k.muur ? kloon(k.muur) : null, met07: true, onderdelen: vormOnderdelen(k.onderdelen, VOORVELDEN) };
   }
-  /** Een sleutel voor de vorm: gelijk = de bouw heeft niets aan de vorm veranderd. */
-  function sleutel(x) {
+  /** Een sleutel voor de vorm: gelijk = de bouw heeft niets aan de vorm veranderd. soorten: welke onderdelen meetellen (een 'voor' van 0.6: zonder roosters). */
+  function sleutel(x, soorten) {
     var g = x.geo && (x.geo.soort === 'ellips' || (x.geo.hoeken && x.geo.hoeken.length >= 3)) ? x.geo : V.geoVan(x);
     var gg = g.soort === 'ellips' ? { s: 'e', c: g.c, rx: g.rx, ry: g.ry } : { s: 'h', h: g.hoeken, b: g.bogen || {} };
-    return JSON.stringify({ g: gg, a: x.aanzicht && x.aanzicht.hoeken ? x.aanzicht.hoeken : null, o: vormOnderdelen(x.onderdelen).map(function (o) { return VORMVELDEN.map(function (v) { return o[v]; }).concat([o.id]); }) });
+    return JSON.stringify({ g: gg, a: x.aanzicht && x.aanzicht.hoeken ? x.aanzicht.hoeken : null, m: x.muur && x.muur.n ? x.muur.n : null, o: vormOnderdelen(x.onderdelen, null, soorten).map(function (o) { return VORMVELDEN.map(function (v) { return o[v]; }).concat([o.id]); }) });
   }
   /** Heeft de bouw (of wie dan ook na de vrijgave) de vorm van dit kozijn veranderd ten opzichte van 'voor'? */
-  function vormAnders(k) { return !!(k && k.voor) && sleutel(k) !== sleutel(k.voor); }
+  function vormAnders(k) { if (!(k && k.voor)) return false; var s = soortenVan(k.voor); return sleutel(k, s) !== sleutel(k.voor, s); }
   /** Verandert deze wijziging van een onderdeel de vorm? (oud = het onderdeel nu of null, nieuw = zoals het wordt, of null = weg) */
   function raaktVorm(oud, nieuw) {
     var s = (nieuw || oud || {}).soort;
@@ -51,9 +55,11 @@
   /** 'voor' uit een bestand nakijken; geeft een schone kopie of null. */
   function controleerVoor(x, w, h) {
     if (!x || typeof x !== 'object') return null;
-    var r = { tijd: String(x.tijd || '').substring(0, 25), volg: isFinite(Number(x.volg)) ? Number(x.volg) : 0, id: String(x.id || '').substring(0, 40), geo: null, aanzicht: null, onderdelen: [] };
+    var r = { tijd: String(x.tijd || '').substring(0, 25), volg: isFinite(Number(x.volg)) ? Number(x.volg) : 0, id: String(x.id || '').substring(0, 40), geo: null, aanzicht: null };
     try { r.geo = V.controleerGeo(x.geo, w, h); } catch (e) { return null; }
     if (x.aanzicht) r.aanzicht = V.controleerAanzicht(x.aanzicht);
+    if (x.met07) { r.muur = x.muur ? V.controleerMuur(x.muur) : null; r.met07 = true; }   // 0.7 (zelfde volgorde als voorVan)
+    r.onderdelen = [];
     r.onderdelen = (Array.isArray(x.onderdelen) ? x.onderdelen : []).filter(function (o) { return o && /^[A-Za-z0-9_\-]{6,64}$/.test(String(o.id || '')) && VORMSOORTEN.indexOf(o.soort) >= 0; }).slice(0, 80).map(function (o) {
       var y = { id: String(o.id) };
       VOORVELDEN.forEach(function (v) { var w2 = o[v]; y[v] = leeg(w2) ? null : typeof w2 === 'number' ? (isFinite(w2) ? w2 : null) : String(w2).substring(0, 64); });
@@ -172,10 +178,11 @@
       if (!r.length && sleutel({ geo: vg, onderdelen: [] }) !== sleutel({ geo: ng, onderdelen: [] })) zeg('vorm', 'Vorm aangepast');
     }
     if (JSON.stringify(vo.aanzicht ? vo.aanzicht.hoeken : null) !== JSON.stringify(k.aanzicht ? k.aanzicht.hoeken : null)) zeg('aanzicht', 'Aanzicht aangepast (bijvoorbeeld een hoger zijlicht)');
-    // TS en TO, boog, vulling
-    var oud = {}, nu = {};
-    vo.onderdelen.forEach(function (o) { oud[o.id] = o; });
-    vormOnderdelen(k.onderdelen, VOORVELDEN).forEach(function (o) { nu[o.id] = o; });
+    if (JSON.stringify(vo.muur && vo.muur.n ? vo.muur.n : null) !== JSON.stringify(k.muur && k.muur.n ? k.muur.n : null)) zeg('vorm', 'Buitenzijde omgedraaid (links en rechts gewisseld)');   // 0.7
+    // TS en TO, boog, vulling; 0.7: roeden en rooster (een 'voor' van 0.6 zonder roosters)
+    var oud = {}, nu = {}, soorten = soortenVan(vo), F = V.muurFrame(k);
+    vo.onderdelen.forEach(function (o) { if (soorten.indexOf(o.soort) >= 0) oud[o.id] = o; });
+    vormOnderdelen(k.onderdelen, VOORVELDEN, soorten).forEach(function (o) { nu[o.id] = o; });
     function naam(o, l) {
       var zelf = l.filter(function (x) { return x.soort === o.soort; }).sort(function (a, b) { return (Number(a.f) || 0.5) - (Number(b.f) || 0.5); });
       return zelf.length > 1 ? ' ' + o.soort + (zelf.indexOf(o) + 1) : '';
@@ -188,8 +195,26 @@
         var wat = o.soort === 'TS' ? 'Tussenstijl' : 'Tussendorpel';
         if (!a) { zeg('ts', wat + naam(o, ln) + ' erbij' + (o.positie ? ' (' + getal(o.positie) + ' mm vanaf ' + (o.vanaf || (o.soort === 'TS' ? 'links' : 'onder')) + ')' : !leeg(o.f) ? ' (op ongeveer ' + Math.round(Number(o.f) * 100) + '% vanaf ' + (o.soort === 'TS' ? 'links' : 'onder') + ')' : '')); return; }
         var d = plekTs(o, nK) - plekTs(a, vK), ref = o.soort === 'TS' ? vw : vh;
+        if (F) {   // 0.7: een kozijn uit een plattegrond langs een muur: de plek langs de breedte (in mm uit de schaal, of in procenten)
+          var df = (leeg(o.f) ? 0.5 : Number(o.f)) - (leeg(a.f) ? 0.5 : Number(a.f)), pm = V.platMaat(t, k);
+          if (o.soort === 'TS' && Math.abs(df) > 0.01) zeg('ts', wat + naam(o, ln) + ' verplaatst: ' + (pm ? getal(Math.round(Math.abs(df) * pm[0])) + ' mm' : 'ongeveer ' + Math.round(100 * Math.abs(df)) + '% van de breedte') + (df > 0 ? ' naar rechts' : ' naar links'));
+          else if (o.soort === 'TS' && (a.begin !== o.begin || a.eind !== o.eind)) zeg('ts', wat + naam(o, ln) + ': sluit nu anders aan');
+          else if (o.soort === 'TO' && Math.abs(df) > 0.01) zeg('ts', wat + naam(o, ln) + ' verplaatst: ongeveer ' + Math.round(100 * Math.abs(df)) + '% van de hoogte' + (df > 0 ? ' omhoog' : ' omlaag'));
+          return;
+        }
         if (Math.abs(d) > ref * 0.01) zeg('ts', wat + naam(o, ln) + ' verplaatst: ' + maatTekst(d, o.soort === 'TS' ? 'x' : 'y', t, ref) + (o.soort === 'TS' ? (d > 0 ? ' naar rechts' : ' naar links') : (d < 0 ? ' omhoog' : ' omlaag')));
         else if (a.begin !== o.begin || a.eind !== o.eind) zeg('ts', wat + naam(o, ln) + ': sluit nu anders aan');
+      }
+      if (o.soort === 'Roeden') {   // 0.7 wens 13
+        var rn = (Number(o.staand) || 0) + ' staand, ' + (Number(o.liggend) || 0) + ' liggend';
+        if (!a) zeg('roeden', 'Roeden erbij (' + plekWoord(o.vx, o.vy) + '): ' + rn);
+        else if ((Number(a.staand) || 0) !== (Number(o.staand) || 0) || (Number(a.liggend) || 0) !== (Number(o.liggend) || 0)) zeg('roeden', 'Roeden anders (' + plekWoord(o.vx, o.vy) + '): ' + (Number(a.staand) || 0) + ' staand, ' + (Number(a.liggend) || 0) + ' liggend wordt ' + rn);
+        else if ((a.roedesoort || '') !== (o.roedesoort || '')) zeg('roeden', 'Roeden (' + plekWoord(o.vx, o.vy) + '): soort ' + (a.roedesoort || 'onbekend') + ' wordt ' + (o.roedesoort || 'onbekend'));
+      }
+      if (o.soort === 'Ventilatierooster') {   // 0.7 wens 14
+        if (!a) zeg('rooster', 'Ventilatierooster erbij' + (leeg(o.vx) ? '' : ' (' + plekWoord(o.vx, o.vy) + ', ' + (V.ROOSTERNAAM[o.plek || 'glas']) + ')'));
+        else if ((a.plek || 'glas') !== (o.plek || 'glas')) zeg('rooster', 'Ventilatierooster nu ' + V.ROOSTERNAAM[o.plek || 'glas'] + ' (was ' + V.ROOSTERNAAM[a.plek || 'glas'] + ')');
+        else if (!leeg(o.vx) && !leeg(a.vx) && plekWoord(o.vx, o.vy) !== plekWoord(a.vx, a.vy)) zeg('rooster', 'Ventilatierooster verplaatst: ' + plekWoord(a.vx, a.vy) + ' wordt ' + plekWoord(o.vx, o.vy));
       }
       if (o.soort === 'Ronding/boog') {
         if (!a) zeg('boog', 'Boog erbij (' + (o.boogsoort === 'in' ? 'binnen de hoogte' : 'bovenop') + ')');
@@ -205,9 +230,11 @@
       if (a.soort === 'TS' || a.soort === 'TO') zeg('ts', (a.soort === 'TS' ? 'Tussenstijl' : 'Tussendorpel') + naam(a, lo) + ' weg');
       if (a.soort === 'Ronding/boog') zeg('boog', 'Boog weg');
       if (a.soort === 'Vulling') zeg('vulling', 'Vulling weg (' + plekWoord(a.vx, a.vy) + '): ' + a.vulling);
+      if (a.soort === 'Roeden') zeg('roeden', 'Roeden weg (' + plekWoord(a.vx, a.vy) + ')');
+      if (a.soort === 'Ventilatierooster') zeg('rooster', 'Ventilatierooster weg' + (leeg(a.vx) ? '' : ' (' + plekWoord(a.vx, a.vy) + ')'));
     });
-    // de gemeten maat tegen de maat uit de schaal van de tekening (alleen als er geschaald is)
-    var em = t ? V.echteMaat(t, vK) : null, x = Number(mm) > 0 ? Number(mm) : STANDAARD_MM;
+    // de gemeten maat tegen de maat uit de schaal van de tekening (alleen als er geschaald is); 0.7: in een plattegrond langs de muur
+    var em = t ? (F ? V.platMaat(t, { geo: vg, muur: vo.muur || k.muur, onderdelen: [] }) : V.echteMaat(t, vK)) : null, x = Number(mm) > 0 ? Number(mm) : STANDAARD_MM;
     if (em) {
       var g = gemeten(k), plat = t.gebruik === 'plattegrond';
       if (g.b !== null && Math.abs(g.b - em[0]) > x) zeg('maat', 'Breedte gemeten ' + getal(g.b) + ' mm, uit de tekening ' + getal(em[0]) + ' mm (' + (g.b > em[0] ? '+' : '-') + getal(Math.abs(g.b - em[0])) + ')');
@@ -224,6 +251,11 @@
     if (!s || !(s.x > 0) || !(s.y > 0) || k.bouw) return { pts: pts, opMaat: false };
     var m = gemeten(k), plat = t.gebruik === 'plattegrond';
     if (m.b === null || (!plat && m.h === null)) return { pts: pts, opMaat: false };
+    var F = plat ? V.muurFrame(k) : null, pm = F ? V.platMaat(t, k) : null;
+    if (F && pm && pm[0] > 0) {   // 0.7: langs de muur op de gemeten breedte, vast punt links (gezien van buiten)
+      var fb = m.b / pm[0];
+      return { pts: pts.map(function (p) { var ds = ((p[0] * F.u[0] + p[1] * F.u[1]) - F.s0) * (fb - 1); return [p[0] + F.u[0] * ds, p[1] + F.u[1] * ds]; }), opMaat: true };
+    }
     var fx = (m.b / s.x) / ((K[2] - K[0]) || 1), fy = plat ? 1 : (m.h / s.y) / ((K[3] - K[1]) || 1);
     return { pts: pts.map(function (p) { return [K[0] + (p[0] - K[0]) * fx, K[3] - (K[3] - p[1]) * fy]; }), opMaat: true };
   }
@@ -243,6 +275,12 @@
       if (binnen) r.binnen.push(x); else if (M.isZijdeMaat(s)) r.buiten.push(x); else r.kozijn.push(x);
     });
     return r;
+  }
+  /** 0.7: een kozijn uit een plattegrond: de muurrichting en de buitenzijde (y omhoog, zoals de plek), de breedte langs de muur uit de schaal, en of hoogte en vorm nog open zijn. */
+  function platInfo(k, t) {
+    var F = V.muurFrame(k), pm = F ? V.platMaat(t, k) : null, g = gemeten(k);
+    return { buitenzijde: F ? [Math.round(F.n[0] * 1000) / 1000, Math.round(-F.n[1] * 1000) / 1000] : null, muur: F ? [Math.round(F.u[0] * 1000) / 1000, Math.round(-F.u[1] * 1000) / 1000] : null,
+      breedte_tekening_mm: pm ? pm[0] : null, diepte_tekening_mm: pm ? pm[1] : null, hoogte_en_vorm_open: g.h === null };
   }
   /** Het exportbestand van een project. z = het project zoals de opslag het geeft (projectVoor), met de kozijnen en tekeningen.
       Geeft het object (JSON). opt: { versie, gemaakt, mm, zijdeRegel, compleet, van }. */
@@ -270,8 +308,17 @@
         rec.kozijnhout = o.hout || null; rec.begin = o.begin || null; rec.eind = o.eind || null;
         return rec;
       });
+      var KV = k.muur ? [0, 0, 1, 1] : K, wv = KV[2] - KV[0] || 1, hv = KV[3] - KV[1] || 1;   // 0.7: een kozijn uit een plattegrond langs een muur: de vakken van het aanzicht
       var vakken = I.vakken.map(function (v, i) {
-        return { nr: i + 1, vulling: v.vulling ? v.vulling.vulling : null, kader_verhouding: [(v.kader[0] - K[0]) / w, (K[3] - v.kader[3]) / h, (v.kader[2] - K[0]) / w, (K[3] - v.kader[1]) / h].map(function (x) { return Math.round(x * 10000) / 10000; }) };
+        return { nr: i + 1, vulling: v.vulling ? v.vulling.vulling : null, kader_verhouding: [(v.kader[0] - KV[0]) / wv, (KV[3] - v.kader[3]) / hv, (v.kader[2] - KV[0]) / wv, (KV[3] - v.kader[1]) / hv].map(function (x) { return Math.round(x * 10000) / 10000; }) };
+      });
+      // 0.7 wens 13: de roeden per vak, met de verdeling (gelijk, of de ingevulde maat per zijde)
+      var roeden = V.roedenVan(k, I).map(function (x) {
+        var id = x.o.id;
+        function maten(pre, s, n) { var l = []; for (var i = 1; i <= n; i++) l.push(heel(M.waarde(k, pre + 'o.' + id + '.' + s + i))); return l; }
+        return { id: id, vak: x.vak >= 0 ? x.vak + 1 : null, staand: x.staand, liggend: x.liggend, verdeling: 'gelijk tenzij een maat is ingevuld', breedte_mm: x.o.breedte ? Number(x.o.breedte) : null, soort: x.o.roedesoort || null,
+          plek_verhouding: { staand: V.roedePlekken(x.staand), liggend: V.roedePlekken(x.liggend) },
+          buiten: { staand_mm: maten('', 'rs', x.staand), liggend_mm: maten('', 'rl', x.liggend) }, binnen: { staand_mm: maten('vb.', 'rs', x.staand), liggend_mm: maten('vb.', 'rl', x.liggend) } };
       });
       var km = V.kruismaten(k, I).map(function (x) {
         var id = x.o.id;
@@ -279,7 +326,9 @@
           buiten: { d1: heel(M.waarde(k, 'o.' + id + '.d1')), d2: heel(M.waarde(k, 'o.' + id + '.d2')) }, binnen: { d1: heel(M.waarde(k, 'vb.o.' + id + '.d1')), d2: heel(M.waarde(k, 'vb.o.' + id + '.d2')) } };
       });
       var roosters = k.onderdelen.filter(function (o) { return o.soort === 'Ventilatierooster'; }).map(function (o) {
-        return { id: o.id, plek_mm: o.positie ? Number(o.positie) : null, plek_vanaf: o.vanaf || null, hoogte_mm: heel(M.waarde(k, 'o.' + o.id + '.h')), breedte_mm: heel(M.waarde(k, 'o.' + o.id + '.b')), opmerking: o.opm || '' };
+        var rv = V.roosterVak(o, I);   // 0.7 wens 14: het vak en de plek; zonder breedte = over de hele vakbreedte
+        return { id: o.id, vak: rv >= 0 ? rv + 1 : null, plek: o.vx === undefined || o.vx === '' ? null : V.ROOSTERNAAM[o.plek || 'glas'], over_hele_vakbreedte: !heel(M.waarde(k, 'o.' + o.id + '.b')),
+          plek_mm: o.positie ? Number(o.positie) : null, plek_vanaf: o.vanaf || null, hoogte_mm: heel(M.waarde(k, 'o.' + o.id + '.h')), breedte_mm: heel(M.waarde(k, 'o.' + o.id + '.b')), opmerking: o.opm || '' };
       });
       var bogen = k.onderdelen.filter(function (o) { return o.soort === 'Ronding/boog'; }).map(function (o) {
         return { id: o.id, soort: o.boogsoort === 'in' ? 'binnen de hoogte' : 'bovenop', aanzet_mm: o.positie ? Number(o.positie) : null, aanzet_vanaf: o.positie ? o.vanaf || 'onder' : null,
@@ -297,7 +346,8 @@
         ingemeten: { buiten: zs.buiten === 'groen' ? 'compleet' : zs.buiten === 'oranje' ? 'deels' : 'niets', binnen: zs.binnen === 'groen' ? 'compleet' : zs.binnen === 'oranje' ? 'deels' : 'niets',
           kozijn: k.status === 'groen' ? 'compleet' : k.status === 'oranje' ? 'deels' : 'niets' },
         plek_mm: plek, gemeten_mm: { breedte: m.b, hoogte: m.h, bron_breedte: m.bronB || null, bron_hoogte: m.bronH || null },
-        vorm: vorm, maten: zijdeMaten(k), tussenstijlen_en_dorpels: tussen, vakken: vakken, bogen: bogen, roeden: [], roosters: roosters, kozijnhout: hout, kruismaten: km,
+        plattegrond: plat ? platInfo(k, t) : null,
+        vorm: vorm, maten: zijdeMaten(k), tussenstijlen_en_dorpels: tussen, vakken: vakken, bogen: bogen, roeden: roeden, roosters: roosters, kozijnhout: hout, kruismaten: km,
         opmerkingen: k.opmerkingen.map(function (o) { return o.tekst; }), fotos: k.fotos.filter(function (f) { return f.bestand; }).map(function (f) { return { bestand: f.bestand, soort: f.soort || '', notitie: f.notitie || '' }; }),
         afwijkingen: afwijkingen(k, t, mm).map(function (a) { return a.tekst; })
       };
@@ -322,7 +372,7 @@
   /** Dezelfde inhoud als een CSV voor Excel (; als scheiding, een regel per kozijn). */
   function exportCsv(o) {
     var vaste = M.VELDEN.filter(function (v) { return v.groep !== 'Kozijnhout'; });
-    var kop = ['Werknummer', 'Tekening', 'Soort tekening', 'Merk', 'Status', 'Ingemeten buiten', 'Ingemeten binnen', 'X (mm)', 'Y (mm)', 'Breedte gemeten (mm)', 'Hoogte gemeten (mm)', 'Vorm', 'TS/TO', 'Vakken en vulling', 'Kozijnhout', 'Kruismaten', 'Afwijkingen', 'Opmerkingen', "Foto's"]
+    var kop = ['Werknummer', 'Tekening', 'Soort tekening', 'Merk', 'Status', 'Ingemeten buiten', 'Ingemeten binnen', 'X (mm)', 'Y (mm)', 'Breedte gemeten (mm)', 'Hoogte gemeten (mm)', 'Vorm', 'TS/TO', 'Vakken en vulling', 'Kozijnhout', 'Kruismaten', 'Roeden', 'Roosters', 'Afwijkingen', 'Opmerkingen', "Foto's"]
       .concat(vaste.map(function (v) { return v.label + (v.soort === 'getal' ? ' (mm)' : ''); }), vaste.filter(function (v) { return M.isZijdeMaat(v.sleutel); }).map(function (v) { return v.label + ' vanuit binnen (mm)'; }));
     var r = [kop.map(cel).join(';')];
     o.kozijnen.forEach(function (k) {
@@ -333,6 +383,8 @@
         k.vakken.map(function (v) { return 'vak ' + v.nr + (v.vulling ? ': ' + v.vulling : ''); }).join(' | '),
         Object.keys(k.kozijnhout).map(function (x) { return x + ' ' + k.kozijnhout[x]; }).join(' | '),
         k.kruismaten.map(function (x) { return (x.vak === 'heel kozijn' ? 'kozijn' : 'vak ' + x.vak) + ' ' + x.werk + ' D1 ' + (x.buiten.d1 || '?') + ' D2 ' + (x.buiten.d2 || '?'); }).join(' | '),
+        k.roeden.map(function (x) { return 'vak ' + (x.vak || '?') + ': ' + x.staand + ' staand, ' + x.liggend + ' liggend' + (x.soort ? ' (' + x.soort + ')' : ''); }).join(' | '),
+        k.roosters.map(function (x) { return (x.vak ? 'vak ' + x.vak + ' ' + x.plek : 'rooster') + (x.hoogte_mm ? ' h ' + x.hoogte_mm : '') + (x.breedte_mm ? ' b ' + x.breedte_mm : ''); }).join(' | '),
         k.afwijkingen.join(' | '), k.opmerkingen.join(' | ').replace(/\n/g, ' '), k.fotos.length];
       vaste.forEach(function (v) { rij.push(w(M.isZijdeMaat(v.sleutel) ? k.maten.buiten : k.maten.kozijn, v.sleutel)); });
       vaste.filter(function (v) { return M.isZijdeMaat(v.sleutel); }).forEach(function (v) { rij.push(w(k.maten.binnen, v.sleutel)); });
