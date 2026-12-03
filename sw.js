@@ -1,12 +1,13 @@
-/* Inmeten 1.1 - service worker: de app werkt ook zonder netwerk (na een keer openen met netwerk).
+/* Inmeten 1.2 - service worker: de app werkt ook zonder netwerk (na een keer openen met netwerk).
    Eerst het netwerk (zodat een nieuwe versie meteen komt), zonder netwerk de bewaarde kopie. De gegevens zelf staan in IndexedDB, niet hier.
-   Bij een nieuwe versie: CACHE ophogen. */
+   Bij een nieuwe versie: CACHE ophogen. 1.2: altijd navragen bij de server (cache 'no-cache'), ook als de browser zelf nog een kopie heeft,
+   zodat een telefoon met een oude versie de nieuwe meteen krijgt; de app herlaadt een keer als de nieuwe service worker het overneemt (app.js). */
 'use strict';
-var CACHE = 'inmeten-1.1';
+var CACHE = 'inmeten-1.2';
 var SCHIL = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/maten.js', 'js/vorm.js', 'js/spraak.js', 'js/koppel.js', 'js/opmeting.js', 'js/fase.js', 'js/opname.js', 'js/dxf.js', 'js/opslag.js', 'js/voorbeeld.js', 'js/app.js',
   'img/favicon.png', 'img/icoon-192.png', 'img/icoon-512.png', 'img/icoon-maskable-512.png', 'img/apple-touch-icon.png'];
 self.addEventListener('install', function (e) {
-  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SCHIL); }).then(function () { return self.skipWaiting(); }));
+  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SCHIL.map(function (u) { return new Request(u, { cache: 'reload' }); })); }).then(function () { return self.skipWaiting(); }));
 });
 self.addEventListener('activate', function (e) {
   e.waitUntil(caches.keys().then(function (k) { return Promise.all(k.filter(function (x) { return x !== CACHE; }).map(function (x) { return caches.delete(x); })); }).then(function () { return self.clients.claim(); }));
@@ -15,7 +16,7 @@ self.addEventListener('fetch', function (e) {
   var u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;
   var schil = e.request.mode === 'navigate' ? 'index.html' : null;   // elk adres van de app (ook ?voorbeeld) is dezelfde pagina
-  e.respondWith(fetch(e.request).then(function (r) {
+  e.respondWith(fetch(u.href, { cache: 'no-cache', credentials: 'same-origin' }).then(function (r) {
     if (r.ok) { var k = r.clone(); caches.open(CACHE).then(function (c) { c.put(schil || e.request, k); }); }
     return r;
   }).catch(function () {
