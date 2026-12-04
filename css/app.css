@@ -1381,3 +1381,30 @@ body.tw-bouw:not(.zb-open) .zijbalk { box-shadow: none; }
 @media (max-width: 760px) { body.met-zijbalk:not(.zb-open) .zijbalk { box-shadow: none; } }
 /* 1.2.5 (U13): op de pc een knop voor de zijbalk (die in de balk bovenin) */
 @media (min-width: 761px) { body.met-zijbalk:not(.tw-bouw) .zb-kop [data-knop=zijbalk-inklap] { display: none; } }
+
+/* 1.2.7 (wens 93): de balk bij een nieuwe versie, onderin boven de tabs, met de knop Bijwerken */
+.update-balk { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom, 0px) + 86px); z-index: 260; display: flex; align-items: center; gap: 10px;
+  width: min(94vw, 460px); padding: 10px 10px 10px 16px; border-radius: 10px; background: var(--toast-bg); color: var(--toast-tekst); box-shadow: var(--schaduw); border-left: 4px solid var(--goud); }
+.update-balk > span { flex: 1; font-weight: 600; }
+.update-balk .knop { min-height: 40px; }
+.update-later { background: none; border: 0; color: inherit; font-size: 22px; line-height: 1; min-width: 40px; min-height: 40px; cursor: pointer; opacity: .75; }
+@media (min-width: 761px) { .update-balk { bottom: 24px; } }
+/* 1.2.7 (wens 94): welkom en installeren */
+.welkom { text-align: left; }
+.inlog:has(.welkom) { max-width: 780px; padding: 28px 24px 24px; }
+@media (max-width: 520px) { .inlog:has(.welkom) { padding: 20px 14px; } }
+.welkom h1 { margin: 4px 0 8px; }
+.welkom h2 { margin: 16px 0 6px; font-size: 1.1rem; }
+.welkom-toestellen { display: grid; gap: 10px; margin: 12px 0; }
+.welkom-toestel { border: 1px solid var(--lijn); border-radius: 8px; padding: 10px 12px; }
+.welkom-toestel.nu { border: 2px solid var(--goud); }
+.welkom-toestel h3 { margin: 0 0 4px; font-size: 1rem; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.welkom-toestel ol { margin: 0; padding-left: 20px; }
+.welkom-toestel li { margin: 2px 0; }
+.welkom-nu { font-size: .75rem; font-weight: 700; background: var(--goud); color: #1d1d1b; border-radius: 10px; padding: 1px 8px; }
+.welkom [data-knop=welkom-verder] { width: 100%; }
+@media (min-width: 761px) { .welkom-toestellen { grid-template-columns: repeat(3, 1fr); } }
+/* 1.2.7 (wens 63): het vlak van een gevel (alleen in 3D maken) */
+.vlak-vak { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--lijn); border-left: 4px solid #1f5fa8; border-radius: 6px; background: var(--vlak); }
+.vlak-vak .knoppenrij { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; }
+.vlak-vak[data-vlak=scheef] { border-left-color: #b06a00; }

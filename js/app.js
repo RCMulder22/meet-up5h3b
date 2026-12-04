@@ -4,7 +4,7 @@
    Een botsing wordt gemeld, nooit stil overschreven. De maatregels staan in maten.js. */
 'use strict';
 (function () {
-  var VERSIE = '1.2.6';
+  var VERSIE = '1.2.7';
   var V = window.Vorm, O = window.Opmeting, KP = window.Koppel, FA = window.Fase, OPN = window.Opname;
   var KP_KLEUR = '#3f6f8f';   // 1.2.3 (T10): geen paars meer   // 0.8: koppellijnen
   var P0_KLEUR = '#1b7a4a';   // 1.1 (wens 46): de peil-0-lijn van een gevel
@@ -693,6 +693,7 @@
       return { naam: 'project', pid: h[1] };
     }
     if (h[0] === 'beheer') return { naam: 'beheer' };
+    if (h[0] === 'welkom') return { naam: 'welkom' };   // 1.2.7 (wens 94)
     return { naam: 'projecten' };
   }
   function ga(hash) { if (location.hash === hash) render(); else location.hash = hash; }
@@ -711,7 +712,7 @@
     var app = document.getElementById('app');
     var scroll = stil ? window.scrollY : 0;
     app.textContent = '';
-    if (!ROL) { app.appendChild(kiesScherm()); return; }
+    if (!ROL) { app.appendChild(welkomGezien() ? kiesScherm() : welkomScherm(true)); return; }   // 1.2.7 (wens 94): de eerste keer eerst de uitleg
     if (!S.sessie || !S.stand) { app.appendChild(inlogVak(el('p', null, 'Laden ...'))); return; }
     var vorigeNaam = S.route ? S.route.naam : null;
     S.route = leesRoute();
@@ -730,6 +731,7 @@
     var scherm;
     if (r.naam === 'projecten') scherm = projectenScherm();
     else if (r.naam === 'beheer') scherm = beheerScherm();
+    else if (r.naam === 'welkom') scherm = welkomScherm(false);
     else if (r.naam === 'project') scherm = projectScherm();
     else if (r.naam === 'overzicht') scherm = overzichtScherm();
     else if (r.naam === 'rapport') scherm = rapportScherm();
@@ -999,7 +1001,64 @@
         el('button', { class: 'knop hoofd', type: 'button', onclick: function () { kies('KAN'); } }, 'Kantoor', el('small', null, 'op de pc: projecten, tekeningen, kozijnen aanklikken')),
         el('button', { class: 'knop donker', type: 'button', onclick: function () { kies('BOUW'); } }, 'Bouw', el('small', null, 'op de telefoon: maten, onderdelen, foto\'s'))),
       el('p', { class: 'zacht klein' }, 'Wisselen kan later altijd met de knop Kantoor / Bouw bovenin.'),
+      el('p', { class: 'klein' }, el('a', { href: '#/welkom', 'data-knop': 'welkom-terug', onclick: function (e) { e.preventDefault(); welkomZet(false); render(); } }, 'Uitleg en installeren')),
       el('div', { class: 'onder' }, 'Inmeten ' + VERSIE), el('div', { class: 'ruimte' }), themaKnop()]);
+  }
+
+  // ------------------------------------------------------------------ 1.2.7 (wens 94): welkom en installeren
+  // Bij de eerste start (nog geen kantoor of bouw gekozen) eerst een korte uitleg: wat de app is en hoe je hem installeert, per toestel.
+  // Daarna "Naar de app". Later terug te vinden onder Instellingen (en met de link op het startscherm).
+  var WELKOMSLEUTEL = 'inmeten-welkom', installVraag = null;
+  function welkomGezien() { try { return localStorage.getItem(WELKOMSLEUTEL) === '1'; } catch (e) { return true; } }
+  function welkomZet(gezien) { try { if (gezien) localStorage.setItem(WELKOMSLEUTEL, '1'); else localStorage.removeItem(WELKOMSLEUTEL); } catch (e) { } }
+  window.addEventListener('beforeinstallprompt', function (e) {   // Android Chrome en Edge/Chrome op de pc: de browser biedt installeren aan; dat doen we met een eigen knop
+    e.preventDefault(); installVraag = e;
+    var k = document.querySelector('[data-knop=welkom-installeer]'); if (k) k.hidden = false;
+  });
+  window.addEventListener('appinstalled', function () { installVraag = null; var k = document.querySelector('[data-knop=welkom-installeer]'); if (k) k.hidden = true; toast('De app staat erop. Je vindt hem bij je apps.', 'ok'); });
+  /** Welk toestel: 'iphone' (ook iPad), 'android' of 'pc'. */
+  function welkToestel() {
+    var ua = navigator.userAgent || '';
+    if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return 'iphone';
+    if (/Android/.test(ua)) return 'android';
+    return 'pc';
+  }
+  function alsApp() { try { return (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; } catch (e) { return false; } }
+  function welkomInhoud() {
+    var nu = welkToestel(), app = alsApp();
+    var stappen = {
+      android: ['Android (Chrome)', ['Tik rechtsboven op ⋮ (de drie puntjes).', 'Kies App installeren (of Toevoegen aan startscherm) en tik op Installeren.', 'De app staat daarna bij je apps en op het startscherm.']],
+      iphone: ['iPhone en iPad (Safari)', ['Open de link in Safari (niet in een andere app).', 'Tik onderin op Deel (het vierkantje met de pijl omhoog).', 'Kies Zet op beginscherm en tik op Voeg toe.']],
+      pc: ['Pc (Edge of Chrome)', ['Klik rechts in de adresbalk op het installatie-icoon (een schermpje met een pijltje of een plusje).', 'Of in het menu (⋯ of ⋮): Apps > Deze site als app installeren (Edge) of Opslaan en delen > App installeren (Chrome).', 'De app opent dan in een eigen venster, met een icoon in het startmenu.']]
+    };
+    var volgorde = [nu].concat(['android', 'iphone', 'pc'].filter(function (x) { return x !== nu; }));
+    var knop = el('button', { class: 'knop hoofd', type: 'button', 'data-knop': 'welkom-installeer', onclick: function () {
+      if (!installVraag) return;
+      var v = installVraag; installVraag = null;
+      v.prompt(); (v.userChoice || Promise.resolve({})).then(function (c) { if (c && c.outcome === 'accepted') toast('De app wordt geïnstalleerd.', 'ok'); }, function () { });
+    } }, 'Installeren op dit toestel');
+    knop.hidden = !installVraag;
+    return [el('h1', null, 'Welkom'),
+      el('p', null, 'Met deze app meet je kozijnen in bij renovatie. Op kantoor zet je de tekeningen en de kozijnen klaar; op de bouw vul je de maten, foto' + String.fromCharCode(39) + 's en opmerkingen in. Alles blijft op dit toestel en werkt ook zonder netwerk.'),
+      el('h2', null, app ? 'De app is geïnstalleerd' : 'Installeren'),
+      app ? el('p', { class: 'zacht' }, 'Je gebruikt de app al vanaf het beginscherm. De uitleg hieronder is voor een ander toestel.') : el('p', { class: 'zacht' }, 'Zet de app op je beginscherm: dan start hij als een gewone app, ook zonder netwerk, en bewaart de browser de gegevens beter.'),
+      app ? null : knop,
+      el('div', { class: 'welkom-toestellen' }, volgorde.map(function (x) {
+        var s = stappen[x];
+        return el('div', { class: 'welkom-toestel' + (x === nu ? ' nu' : ''), 'data-welkom-toestel': x },
+          el('h3', null, s[0], x === nu ? el('span', { class: 'welkom-nu' }, 'dit toestel') : null),
+          el('ol', null, s[1].map(function (t) { return el('li', null, t); })));
+      })),
+      el('div', { class: 'let klein', 'data-welkom': 'delen' }, el('b', null, 'Delen tussen toestellen: '), 'dat gaat nog met het projectbestand (Project delen > Opslaan als bestand; op het andere toestel Project inlezen). Er is geen server die het vanzelf doet.')];
+  }
+  function welkomScherm(eerste) {
+    var verder = el('button', { class: 'knop hoofd groot', type: 'button', 'data-knop': 'welkom-verder', onclick: function () {
+      welkomZet(true);
+      if (eerste || !ROL) render(); else if (S.welkomTerug) { var tg = S.welkomTerug; S.welkomTerug = null; ga(tg); } else ga('#/beheer');
+    } }, eerste || !ROL ? 'Naar de app' : 'Terug naar de app');
+    var inhoud = el('div', { class: 'welkom', 'data-welkom': 'scherm' }, welkomInhoud(), el('div', { class: 'ruimte' }), verder, el('div', { class: 'onder zacht klein' }, 'Inmeten ' + VERSIE));
+    if (eerste || !ROL) return inlogVak(inhoud);
+    return [kop('Welkom en installeren', '', '#/beheer'), el('div', { class: 'inhoud' }, inhoud)];
   }
 
   // ------------------------------------------------------------------ projecten
@@ -1462,14 +1521,17 @@
       vakG = el('div', { class: 'tek-doek m3-doek m3-gdoek' + (M3.mg !== 'kiezen' ? ' tekenen' : '') });
       var koG = koppelOpties(tg, z, nrG ? { nr: nrG } : null);
       koG.opNieuw = function (pts) { m3NieuwGevel(tg, z, pts, nrG, inPlat); };
+      var vlakNu = tg.kp && tg.kp.vlak ? tg.kp.vlak : null;   // 1.2.7 (wens 63): het vlak, alleen hier (de koppelplek); in Vlak met een greep op elke hoek
+      if (vlakNu || M3.mg === 'vlak') koG.vlak = { punten: vlakNu || vlakStart(tg, nrG), opWijzig: function (pts) { kpOpslaan(tg, { vlak: pts.map(function (q) { return [Math.round(q[0] * 100) / 100, Math.round(q[1] * 100) / 100]; }) }, vlakNu ? null : 'Vlak opgeslagen.'); } };
       optG = { kozijnen: [], voorstellen: null, gekozen: null, lijn: null, modus: M3.mg, kantoor: false, keuze: [], spiegel: false, plattegrond: false,
         koppel: koG, opKozijn: function () { }, opVoorstel: function () { }, opSchaal: function (a, b) { M3.mg = 'kiezen'; schaalDialoog(tg, a, b); } };
       rechts.appendChild(el('div', { class: 'm3-gkop' }, el('b', null, tg.naam), el('span', { class: 'klein' + (tg.schaal ? ' zacht' : ' let-op') }, tg.schaal ? (tg.kp && tg.kp.schaalVan ? 'geschaald (uit koppeling ' + tg.kp.schaalVan + ')' : 'geschaald') : 'nog niet geschaald'),
         el('span', { class: 'zacht klein' }, heeftG ? 'koppellijn ' + nrG + ' (sleep een punt om te verleggen)' : 'trek de liggende lijn: klik links en rechts')));
-      rechts.appendChild(el('div', { class: 'tek-balk m3-balk' }, mk('g', 'kiezen', 'Kiezen'), mk('g', 'koppel', heeftG ? 'Opnieuw trekken' : 'Koppellijn', 'Een liggende lijn tussen dezelfde twee punten als in de plattegrond (twee klikken)'), mk('g', 'schalen', 'Schalen', 'Twee punten en de echte afstand'), mk('g', 'peil0', 'Peil 0', 'Klik de hoogte van peil 0 in de gevel (bv. bovenkant vloer); het 3D gaat daarvan uit'),
+      rechts.appendChild(el('div', { class: 'tek-balk m3-balk' }, mk('g', 'kiezen', 'Kiezen'), mk('g', 'koppel', heeftG ? 'Opnieuw trekken' : 'Koppellijn', 'Een liggende lijn tussen dezelfde twee punten als in de plattegrond (twee klikken)'), mk('g', 'schalen', 'Schalen', 'Twee punten en de echte afstand'), mk('g', 'peil0', 'Peil 0', 'Klik de hoogte van peil 0 in de gevel (bv. bovenkant vloer); het 3D gaat daarvan uit'), mk('g', 'vlak', 'Vlak', 'Geef de gevel aan met een vierhoek: sleep elke hoek los (ook op een schuine foto)'),
         el('button', { class: 'knop klein', type: 'button', onclick: function () { kpNrDialoog(tg); } }, 'Koppelnummer ...'),
         el('button', { class: 'knop klein', type: 'button', 'data-knop': 'naar-kozijnen', title: 'De kozijnen in deze gevel bekijken en bewerken (tab Kozijnen)', onclick: function () { ga('#/p/' + p.id + '/t/' + tg.id); } }, 'Kozijnen in deze gevel ›')));
       rechts.appendChild(vakG);
+      if (vlakNu || M3.mg === 'vlak') rechts.appendChild(vlakVak(tg, z, koG.vlak.punten, !!vlakNu, nrG));   // 1.2.7 (wens 63)
       rechts.appendChild(koppelVak(tg, z));   // 1.2.2 (wens 61): koppelnummer, koppellijn, peil en peil 0 van deze gevel staan alleen hier
     } else rechts.appendChild(el('p', { class: 'zacht klein' }, 'Klik een gevel aan: hij opent hier, klaar om de liggende lijn te trekken. Daarna trek je dezelfde lijn in de plattegrond.'));
     var vak3 = el('div', { class: 'd3-doek d3-klein' });
@@ -1484,6 +1546,83 @@
       if (kres.model) { if (S.d3) S.d3.weg(); S.d3 = DrieD(vak3, z, kres, { toonNr: tg ? nrVanGevel(tg) : null, opGevel: function (t) { M3.gevel = t.id; M3.mg = 'kiezen'; render(true); } }); }
     }, 0);
     return res;
+  }
+  // ------------------------------------------------------------------ 1.2.7 (wens 63, 44): het vlak van een gevel en een schuine foto rechtzetten
+  /** Het vlak waarmee je begint: de koppellijn als onderrand (anders peil 0, anders onderin), tot bijna bovenin; de breedte van de koppellijn (anders 5 % van de rand). */
+  function vlakStart(t, nr) {
+    var l = ((t.kp && t.kp.lijnen) || []).filter(function (x) { return x.nr.toLowerCase() === String(nr || '').toLowerCase(); })[0] || ((t.kp && t.kp.lijnen) || [])[0];
+    var x0 = l ? Math.min(l.p1[0], l.p2[0]) : t.w * 0.1, x1 = l ? Math.max(l.p1[0], l.p2[0]) : t.w * 0.9;
+    var yo = l ? l.p1[1] : t.kp && typeof t.kp.peil0 === 'number' ? t.kp.peil0 : t.h * 0.9, yb = Math.min(t.h * 0.1, yo - 1);
+    return [[x0, yb], [x1, yb], [x1, yo], [x0, yo]].map(function (q) { return [Math.round(q[0] * 100) / 100, Math.round(q[1] * 100) / 100]; });
+  }
+  /** Onder de gevel in 3D maken: wat het vlak is en wat je ermee doet (onderrand als koppellijn en peil 0, rechtzetten, weghalen). */
+  function vlakVak(t, z, vl, bewaard, nr) {
+    var recht = KP.vlakRecht(vl), foto = !!t.beeld && !t.vector, lijn = Math.abs(vl[3][1] - vl[2][1]) <= 0.01 * Math.abs(vl[2][0] - vl[3][0]);
+    var maat = t.schaal && recht ? ' · ' + getal(Math.round(Math.abs(vl[2][0] - vl[3][0]) * t.schaal.x)) + ' x ' + getal(Math.round(Math.abs(vl[3][1] - vl[0][1]) * t.schaal.y)) + ' mm' : '';
+    return el('div', { class: 'vlak-vak klein', 'data-vlak': recht ? 'recht' : 'scheef' },
+      el('b', null, 'Vlak: '), bewaard ? (recht ? 'een rechte rechthoek' + maat : 'scheef (perspectief, bv. een schuine foto)') : 'nog niet opgeslagen: sleep een hoek',
+      el('div', { class: 'knoppenrij' },
+        el('button', { class: 'knop klein', type: 'button', 'data-knop': 'vlak-onderrand', disabled: !bewaard, title: 'De onderrand van het vlak wordt de koppellijn en peil 0 van deze gevel', onclick: function () {
+          if (!lijn) { toast('De onderrand van het vlak is scheef. Zet de foto eerst recht (Rechtzetten); de onderrand van de nieuwe gevel ligt dan recht.', 'fout'); return; }
+          var n = nr || volgendKoppelNr(z), v = Math.round((vl[3][1] + vl[2][1]) / 2 * 100) / 100, oud = kpKloon((t.kp && t.kp.lijnen) || []), vor = oud.filter(function (x) { return x.nr.toLowerCase() === n.toLowerCase(); })[0];
+          var l = oud.filter(function (x) { return x !== vor; }).concat([{ nr: n, p1: [Math.min(vl[3][0], vl[2][0]), v], p2: [Math.max(vl[3][0], vl[2][0]), v], hoogte: vor ? vor.hoogte : 0 }]);
+          var body = { lijnen: l, peil0: v }; if (!(t.kp && t.kp.nr)) body.nr = n;
+          kpOpslaan(t, body, 'De onderrand van het vlak is nu koppellijn ' + n + ' en peil 0 van ' + t.naam + '.');
+        } }, 'Onderrand = koppellijn en peil 0'),
+        foto && bewaard && !recht ? el('button', { class: 'knop klein hoofd', type: 'button', 'data-knop': 'vlak-recht', title: 'Maakt van het vlak op de foto een rechte gevel (een nieuwe gevel; de foto blijft)', onclick: function () { rechtzetDialoog(t, vl); } }, 'Rechtzetten ...') : null,
+        bewaard ? el('button', { class: 'knop klein', type: 'button', 'data-knop': 'vlak-weg', onclick: function () { if (S.m3) S.m3.mg = 'kiezen'; kpOpslaan(t, { vlak: null }, 'Vlak weggehaald.'); } }, 'Vlak weghalen') : null));
+  }
+  /** Rechtzetten: de echte maat van het vlak (mag leeg), dan een nieuwe gevel met het rechtgezette beeld. */
+  function rechtzetDialoog(t, vl) {
+    var b = el('input', { type: 'text', inputmode: 'numeric', placeholder: 'bv. 12000', 'aria-label': 'Breedte in mm', 'data-vlak': 'breedte' }), h = el('input', { type: 'text', inputmode: 'numeric', placeholder: 'bv. 6000', 'aria-label': 'Hoogte in mm', 'data-vlak': 'hoogte' });
+    dialoog('Foto rechtzetten', [el('p', null, 'Het vlak wordt een rechte gevel. Dat wordt een nieuwe gevel naast deze; de foto zelf blijft zoals hij is.'),
+      el('p', { class: 'zacht klein' }, 'Weet je de echte maat van het vlak? Dan klopt de verhouding en is de nieuwe gevel meteen geschaald. Leeg = de verhouding uit de foto.'),
+      el('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:10px' }, el('label', { class: 'veld' }, el('span', null, 'Breedte (mm)'), b), el('label', { class: 'veld' }, el('span', null, 'Hoogte (mm)'), h))],
+      [{ tekst: 'Annuleren', waarde: null }, { tekst: 'Rechtzetten', klasse: 'hoofd', actie: function () {
+        var bm = b.value.trim() ? Number(b.value.replace(',', '.')) : 0, hm = h.value.trim() ? Number(h.value.replace(',', '.')) : 0;
+        if ((b.value.trim() || h.value.trim()) && !(bm > 100 && hm > 100 && bm < 1e6 && hm < 1e6)) throw new Error('Vul beide maten in mm in (meer dan 100), of laat ze allebei leeg.');
+        return { b: bm, h: hm };
+      } }]).then(function (w) { if (w) rechtzetten(t, vl, w.b, w.h); });
+  }
+  /** Het rechtgezette beeld maken (perspectief eruit) en als nieuwe gevel inladen; met een echte maat ook de schaal zetten. */
+  function rechtzetten(t, vl, bm, hm) {
+    var pid = S.projId, wv = wachtVak('Rechtzetten', 'De foto wordt rechtgezet ...');
+    return new Promise(function (klaar, mis) {
+      var x = tekBeeld(t, function (y) { if (y.fout || !y.img) mis(new Error('Het beeld van deze gevel is niet te laden.')); else klaar(y.img); });
+      if (x && x.img) klaar(x.img);
+    }).then(function (img) {
+      var c = rechtBeeld(img, t, vl, bm, hm);
+      return new Promise(function (k) { c.toBlob(k, 'image/jpeg', 0.9); }).then(function (blob) { return { blob: blob, w: c.width, h: c.height }; });
+    }).then(function (r) {
+      var naam = t.naam.replace(/\.[a-z0-9]+$/i, '') + ' rechtgezet.jpg';
+      return api('POST', '/api/k/tekening?project=' + encodeURIComponent(pid) + '&naam=' + encodeURIComponent(naam) + '&gebruik=gevel', r.blob, true).then(function (j) {
+        var id = (j.uit.ids || [])[0];
+        if (!id) throw new Error('De rechtgezette gevel kon niet worden ingeladen.');
+        return (bm > 0 && hm > 0 ? doe('/api/k/schaal', { id: id, x: bm / r.w, y: hm / r.h }) : Promise.resolve()).then(function () { return id; });
+      });
+    }).then(function (id) {
+      wv.weg();
+      if (S.m3) { S.m3.gevel = id; S.m3.mg = 'kiezen'; }
+      toast('Rechtgezet: een nieuwe gevel' + (bm > 0 ? ', meteen geschaald' : '') + '. Geef hem een koppelnummer en trek de koppellijn (of zet het vlak en kies Onderrand). De foto blijft staan.', 'ok');
+      return laadStand().then(function () { return laadProject(pid); }).then(function () { render(true); });
+    }).catch(function (e) { wv.weg(); toast(e.message, 'fout'); });
+  }
+  /** Het rechtgezette beeld (canvas): elk beeldpunt van de rechthoek komt van zijn plek in de vierhoek (perspectief), met lineaire menging. */
+  function rechtBeeld(img, t, vl, bm, hm) {
+    var iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height, fx = iw / t.w, fy = ih / t.h;
+    var q = vl.map(function (p) { return [p[0] * fx, p[1] * fy]; }), mt = KP.vlakMaat(q, bm, hm), W = mt[0], H = mt[1], F = KP.vierhoek(q);
+    var c0 = document.createElement('canvas'); c0.width = iw; c0.height = ih;
+    var g0 = c0.getContext('2d'); g0.drawImage(img, 0, 0);
+    var bron = g0.getImageData(0, 0, iw, ih).data;
+    var c1 = document.createElement('canvas'); c1.width = W; c1.height = H;
+    var g1 = c1.getContext('2d'), uit = g1.createImageData(W, H), d = uit.data;
+    for (var y = 0; y < H; y++) for (var x = 0; x < W; x++) {
+      var p = F((x + 0.5) / W, (y + 0.5) / H), px = Math.max(0, Math.min(iw - 1.001, p[0] - 0.5)), py = Math.max(0, Math.min(ih - 1.001, p[1] - 0.5));
+      var x0 = Math.floor(px), y0 = Math.floor(py), ax = px - x0, ay = py - y0, i00 = (y0 * iw + x0) * 4, i10 = i00 + 4, i01 = i00 + iw * 4, i11 = i01 + 4, o = (y * W + x) * 4;
+      for (var k = 0; k < 4; k++) d[o + k] = (bron[i00 + k] * (1 - ax) + bron[i10 + k] * ax) * (1 - ay) + (bron[i01 + k] * (1 - ax) + bron[i11 + k] * ax) * ay;
+    }
+    g1.putImageData(uit, 0, 0);
+    return c1;
   }
   /** 3D maken, plattegrond: een nieuwe lijn. Is er rechts een gevel gekozen waarvan het nummer nog geen lijn in een plattegrond heeft, dan krijgt de lijn dat nummer meteen (volgorde: eerst de gevel). Anders de vraag om het nummer (volgorde van 0.8). */
   function m3NieuwPlat(tp, z, pts, tg, nrVanGevel, lijnIn, inPlat) {
@@ -2789,7 +2928,7 @@
     var cache = {};
     function ind(k) { if (!cache[k.id]) cache[k.id] = k.muur && o.plattegrond ? V.platIndeling(k) : V.indeling(k); return cache[k.id]; }   // 0.7: in de plattegrond langs de muur
     var pijlen = [];   // 0.7: de pijltjes naar buiten (plattegrond), in schermpunten: { k, a, b }
-    var kpPijlen = [], kpGrepen = [], kpLabels = [];   // 0.8: de koppellijnen in schermpunten
+    var kpPijlen = [], kpGrepen = [], kpLabels = [], vlakGrepen = [];   // 0.8: de koppellijnen in schermpunten; 1.2.7: de hoeken van het vlak
     var kpHover = null;   // 1.2.2 (wens 64): de koppellijn onder de muis (dan de sleeppunten tonen)
     function kpKleur(nr) { return o.koppel && o.koppel.kleur ? o.koppel.kleur(nr) : KP_KLEUR; }
     /** 0.8: de koppellijnen zoals ze nu getekend worden (tijdens het slepen de nieuwe ligging). */
@@ -2871,6 +3010,7 @@
       else if (m === 'nulpunt') tekst = 'Nulpunt: klik het punt in de plattegrond dat (0, 0, 0) wordt.';
       else if (m === 'kaart') tekst = S.kaartEerste ? 'Op de kaart: klik de tweede hoek (zo ver mogelijk van de eerste) en plak zijn coordinaten.' : 'Op de kaart: klik een hoek van het gebouw en plak daarna zijn coordinaten (bv. 52.650000, 5.400000).';
       else if (m === 'peil0') tekst = 'Peil 0: klik in de gevel op de hoogte van peil 0 (bv. bovenkant afgewerkte vloer). Er komt een groene lijn over de hele gevel; die versleep je daarna met Kiezen.';
+      else if (m === 'vlak') tekst = 'Vlak: sleep elke hoek naar een hoek van de gevel (op een schuine foto: de hoeken van het gevelvlak). Binnenin slepen = het hele vlak. De groene onderrand wordt de koppellijn en peil 0.';
       if (m === 'kiezen' && o.koppel && o.koppel.bewerk && o.koppel.lijnen.length && !tekst) tekst = 'Gekleurde lijn = koppellijn (de kleur van de gevel): sleep een punt om hem te verleggen, klik het bolletje met het nummer om hem te wijzigen' + (o.koppel.plat ? ', klik ⇄ op de lijn om de kijkrichting te wisselen.' : '.');
       if (m === 'kiezen' && o.koppel && o.koppel.bewerk && !o.koppel.plat && typeof o.koppel.peil0 === 'number' && !(o.keuze || []).length) tekst = (tekst ? tekst + ' ' : '') + 'Groene lijn = peil 0: sleep hem om hem te verleggen.';   // 1.1 (wens 46)
       if (o.plattegrond && m === 'kiezen' && !tekst) tekst = 'Het blauwe pijltje wijst naar buiten; links en rechts zijn zoals je het van buiten ziet. Klik op het pijltje om het om te draaien.';
@@ -2879,7 +3019,7 @@
       hint.textContent = tekst;
       hint.classList.toggle('verborgen', !tekst);
       // 1.2.3 (T10): alleen uitleg (Kiezen met koppellijnen): na 6 seconden of zodra je in het vlak komt weg, zodat hij niets bedekt
-      var uitleg = !!tekst && m === 'kiezen' && !!o.koppel && !(o.keuze || []).length;
+      var uitleg = !!tekst && ((m === 'kiezen' && !!o.koppel && !(o.keuze || []).length) || m === 'vlak');   // 1.2.7: ook de uitleg van Vlak gaat weg (hij lag over de bovenste hoeken)
       hint.classList.remove('weg'); clearTimeout(hintKlok);
       if (uitleg) hintKlok = setTimeout(function () { hint.classList.add('weg'); }, 6000);
       hintUitleg = uitleg;
@@ -3133,6 +3273,20 @@
             ctx.font = '700 10px "Segoe UI", system-ui, sans-serif'; ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.fillText('K' + (i + 1), kq[0], kq[1] - 13);
           });
         }
+        vlakGrepen = [];
+        var vl = o.koppel.vlak ? (sleep && (sleep.soort === 'vlak' || sleep.soort === 'vlakschuif') && sleep.nieuw ? sleep.nieuw : o.koppel.vlak.punten) : null;
+        if (vl && vl.length === 4) {   // 1.2.7 (wens 63): het vlak van de gevel (alleen op de koppelplek): blauw omlijnd, met in Vlak een greep op elke hoek
+          var vs = vl.map(scherm), bew = o.modus === 'vlak', goed = KP.vlakGoed(vl);
+          pad(vs); ctx.fillStyle = bew ? 'rgba(31,95,168,.10)' : 'rgba(31,95,168,.05)'; ctx.fill();
+          ctx.setLineDash(bew ? [] : [7, 5]); ctx.lineWidth = bew ? 2.2 : 1.5; ctx.strokeStyle = goed ? '#1f5fa8' : '#c62828'; ctx.stroke(); ctx.setLineDash([]);
+          if (bew) {
+            ctx.beginPath(); ctx.moveTo(vs[3][0], vs[3][1]); ctx.lineTo(vs[2][0], vs[2][1]); ctx.lineWidth = 4; ctx.strokeStyle = P0_KLEUR; ctx.stroke();   // de onderrand: koppellijn en peil 0
+            vs.forEach(function (q, i) {
+              ctx.beginPath(); ctx.arc(q[0], q[1], 9, 0, 2 * Math.PI); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = '#1f5fa8'; ctx.stroke();
+              vlakGrepen.push({ i: i, q: q });
+            });
+          }
+        }
         var p0s = peil0Nu();   // 1.1 (wens 46): het label van de peil-0-lijn, links (en een greep)
         if (p0s !== null) {
           var la = scherm([0, p0s]), lb = scherm([t.w, p0s]), lx0 = Math.max(Math.min(la[0], lb[0]), 4) + 4, tx0 = 'peil 0';
@@ -3366,6 +3520,8 @@
       snaps = [];
       if (sleep.soort === 'kader' || sleep.soort === 'ander') { sleep.s1 = scherm(p); return; }
       if (sleep.soort === 'peil0') { sleep.v = Math.max(0, Math.min(t.h, p[1])); return; }   // 1.1 (wens 46)
+      if (sleep.soort === 'vlak') { sleep.nieuw = sleep.oud.map(function (q, j) { return j === sleep.i ? [Math.max(0, Math.min(t.w, q[0] + d[0])), Math.max(0, Math.min(t.h, q[1] + d[1]))] : q.slice(); }); return; }   // 1.2.7 (wens 63): een hoek los
+      if (sleep.soort === 'vlakschuif') { sleep.nieuw = sleep.oud.map(function (q) { return [q[0] + d[0], q[1] + d[1]]; }); return; }   // het hele vlak
       if (sleep.soort === 'kp') {   // 0.8: koppellijn: in de gevel blijft hij liggend
         var l = JSON.parse(JSON.stringify(sleep.l0)), dd = d;
         if (l.punten) l.punten = l.punten.map(function (q, j) { return sleep.pi < 0 || sleep.pi === j ? [q[0] + dd[0], q[1] + dd[1]] : q; });
@@ -3465,6 +3621,11 @@
           // 1.2.3 (T14): slepen op een kozijn in een andere gevel = dat kozijn verplaatsen (niet het veld schuiven)
           if (start.ander && start.ander.soort === 'kozijn' && o.kantoor && o.modus === 'kiezen' && !ctrl(e) && e.pointerType === 'mouse' && NA.verplaats) sleep = { soort: 'ander', h: start.ander, s0: [p[0], p[1]], s1: [p[0], p[1]], p0: naarTek(p[0], p[1]) };
         }
+        if (o.koppel && o.koppel.vlak && o.modus === 'vlak') {   // 1.2.7 (wens 63): een hoek van het vlak slepen (elke hoek los), of binnenin het hele vlak
+          var vg = vlakGrepen.filter(function (q) { return Math.hypot(q.q[0] - p[0], q.q[1] - p[1]) < (e.pointerType === 'mouse' ? 13 : 24); })[0];
+          if (vg) sleep = { soort: 'vlak', i: vg.i, p0: naarTek(p[0], p[1]), oud: o.koppel.vlak.punten.map(function (q) { return q.slice(); }) };
+          else if (vlakGrepen.length === 4 && inVeelhoek(p[0], p[1], vlakGrepen.map(function (q) { return q.q; }))) sleep = { soort: 'vlakschuif', p0: naarTek(p[0], p[1]), oud: o.koppel.vlak.punten.map(function (q) { return q.slice(); }) };
+        }
         if (o.koppel && o.koppel.bewerk && o.modus === 'kiezen') {   // 0.8: een punt van een koppellijn slepen, of de lijn zelf
           var kh = kpPak(p[0], p[1]);
           // 1.1 (wens 46): een greep van een koppellijn gaat voor, dan de peil-0-lijn (ligt vaak vlak bij de koppellijn), dan de koppellijn zelf
@@ -3538,6 +3699,7 @@
         else if (sl.soort === 'lijn') { if (sl.f !== undefined) o.opLijnF(sl.k, sl.seg.o, sl.f); }
         else if (sl.soort === 'kp') { if (sl.lijn) o.koppel.opVerplaats(sl.li, sl.lijn); }
         else if (sl.soort === 'peil0') { if (sl.v !== undefined && o.koppel.opPeil0) o.koppel.opPeil0(sl.v, true); }
+        else if (sl.soort === 'vlak' || sl.soort === 'vlakschuif') { if (sl.nieuw) o.koppel.vlak.opWijzig(sl.nieuw); }   // 1.2.7 (wens 63)
         else if (sl.geo) o.opGeo(sl.k, sl.geo);
         teken();
       } else if (was === 1 && start && !bewogen) {
@@ -4649,19 +4811,31 @@
     // 0.9: elke plattegrond met een schaal ligt plat op het peil van zijn laag
     (m.vloeren || []).forEach(function (vl) { var sp = vl.sp, pz = vl.peil; vloeren.push({ t: vl.t, peil: pz, f: function (x, y) { return [(x - m.n0[0]) * sp.x, (m.n0[1] - y) * sp.y, pz]; } }); });
     var laagste = vloeren.reduce(function (a, v) { return Math.min(a, v.peil); }, Infinity);   // 1.2.2 (wens 80)
+    var gladVan = {};   // 1.2.7 (wens 92): per koppelnummer de lijn met de rondingen glad (een eigen P met dezelfde gevel, peil en schaal)
     m.gevels.forEach(function (g) {
-      var P = g.P, tg = P.tg, zt = P.peil + P.v0 * P.sy, zb = P.peil + (P.v0 - tg.h) * P.sy;
-      for (var i = 0; i < P.pts.length - 1; i++) {
-        var A = P.pts[i], B = P.pts[i + 1], len = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1;
-        panelen.push({ P: P, t: tg, i: i, ua: P.u0 + P.cum[i] / P.L * P.du, ub: P.u0 + P.cum[i + 1] / P.L * P.du, A: A, B: B, zt: zt, zb: zb, n: [(B[1] - A[1]) / len, -(B[0] - A[0]) / len, 0], kz: [] });
+      var P = g.P, tg = P.tg, zt = P.peil + P.v0 * P.sy, zb = P.peil + (P.v0 - tg.h) * P.sy, G = KP.glad(P.pts), Q = P;
+      if (G.bogen.length) { var pl = KP.polylijn(G.pts); Q = Object.create(P); Q.pts = pl.pts; Q.cum = pl.cum; Q.L = pl.L; }
+      gladVan[P.nr.toLowerCase()] = Q;
+      for (var i = 0; i < Q.pts.length - 1; i++) {
+        var A = Q.pts[i], B = Q.pts[i + 1], len = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1, rd = G.bogen.length ? G.rond[i] : -1;
+        panelen.push({ P: Q, t: tg, i: i, ua: Q.u0 + Q.cum[i] / Q.L * Q.du, ub: Q.u0 + Q.cum[i + 1] / Q.L * Q.du, A: A, B: B, zt: zt, zb: zb, n: [(B[1] - A[1]) / len, -(B[0] - A[0]) / len, 0], kz: [],
+          boog: rd >= 0 ? P.nr + '|' + rd : null, eerste: rd >= 0 && (i === 0 || G.rond[i - 1] !== rd), laatste: rd >= 0 && (i === Q.pts.length - 2 || G.rond[i + 1] !== rd) });
       }
     });
     Object.keys(m.kozijnen).forEach(function (kid) {
       var pk = m.kozijnen[kid], k = kzm[kid];
       if (!k) return;
       if (pk._omtrek && pk.koppel) {
-        var P = m.perNr[pk.koppel.toLowerCase()], K = V.romp(V.geoVan(k)), sMid = (((K[0] + K[2]) / 2) - P.u0) / P.du * P.L, deel = KP.opLijn(P, sMid).deel;
+        var P = gladVan[pk.koppel.toLowerCase()] || m.perNr[pk.koppel.toLowerCase()], K = V.romp(V.geoVan(k)), sMid = (((K[0] + K[2]) / 2) - P.u0) / P.du * P.L, deel = KP.opLijn(P, sMid).deel;
         var bu = [pk._r[1], -pk._r[0]], pts = pk._omtrek.map(function (q) { return [q[0] + bu[0] * 30, q[1] + bu[1] * 30, q[2]]; });
+        if (P !== m.perNr[pk.koppel.toLowerCase()]) {   // 1.2.7 (wens 92): op een ronde gevel volgt het kozijn de boog: de randen in stukjes, elk punt op de gladde lijn, 30 mm ervoor
+          var bron = k.pts && k.pts.length >= 3 ? k.pts : V.omtrek(V.geoVan(k)), stapU = Math.abs(P.du) / P.L * 200, dicht = [];
+          bron.forEach(function (q, j) {
+            var r2 = bron[(j + 1) % bron.length], n2 = Math.max(1, Math.min(40, Math.ceil(Math.abs(r2[0] - q[0]) / (stapU || 1))));
+            for (var s2 = 0; s2 < n2; s2++) dicht.push([q[0] + (r2[0] - q[0]) * s2 / n2, q[1] + (r2[1] - q[1]) * s2 / n2]);
+          });
+          pts = dicht.map(function (q) { var x = KP.naarXyz(P, q[0], q[1]), o = KP.opLijn(P, (q[0] - P.u0) / P.du * P.L); return [x[0] + o.buiten[0] * 30, x[1] + o.buiten[1] * 30, x[2]]; });
+        }
         var pn = panelen.filter(function (x) { return x.P === P && x.i === deel; })[0];
         if (pn) pn.kz.push({ k: k, pts: pts });
       } else platKz.push({ k: k, pts: pk.hoekpunten });
@@ -4686,12 +4860,12 @@
     function maat() { var r = houder.getBoundingClientRect(); W = Math.max(50, r.width); H = Math.max(50, r.height); cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
     function pad(pts) { ctx.beginPath(); pts.forEach(function (q, i) { if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }); ctx.closePath(); }
     /** Een tekening op een vlak: f = tekeningpunt naar wereldpunt (lineair), hoek = de omtrek op het scherm (clip). */
-    function textuur(t, f, hoek, alfa) {
+    function textuur(t, f, hoek, alfa, vul) {
       var b = beelden[t.id];
       var s0 = sc(f(0, 0)), sx = sc(f(1, 0)), sy = sc(f(0, 1));
       var a1 = sx[0] - s0[0], b1 = sx[1] - s0[1], c1 = sy[0] - s0[0], d1 = sy[1] - s0[1], det = a1 * d1 - b1 * c1;
       ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); pad(hoek);
-      ctx.globalAlpha = alfa; ctx.fillStyle = BOUW3D && document.documentElement.getAttribute('data-thema') === 'donker' ? '#8a929b' : '#fff'; ctx.fill();   // 1.2.1 (B22): op de bouw in donker geen felle witte wanden
+      ctx.globalAlpha = alfa; ctx.fillStyle = vul || (BOUW3D && document.documentElement.getAttribute('data-thema') === 'donker' ? '#8a929b' : '#fff'); ctx.fill();   // 1.2.1 (B22): op de bouw in donker geen felle witte wanden
       if (b && S.d3tek && !BOUW3D && Math.abs(det) > 1e-9) {   // 1.1 (punt 56): op de bouw geen tekeningvellen
         ctx.clip();
         ctx.setTransform(dpr * a1, dpr * b1, dpr * c1, dpr * d1, dpr * s0[0], dpr * s0[1]);
@@ -4749,7 +4923,13 @@
           if (!voor) pn.kz.forEach(kz);
           if (s && s.length > 2) {
             pad(s); ctx.fillStyle = cam0 ? 'rgba(255,255,255,' + (voor ? 0.3 : 0.18) + ')' : BOUW3D && document.documentElement.getAttribute('data-thema') === 'donker' ? 'rgba(138,146,155,' + (voor ? 0.95 : 0.8) + ')' : 'rgba(255,255,255,' + (voor ? 0.95 : 0.8) + ')';
-            ctx.fill(); ctx.lineWidth = 1.2; ctx.strokeStyle = cam0 ? 'rgba(255,255,255,.85)' : 'rgba(40,40,40,.55)'; ctx.stroke();
+            ctx.fill();
+            if (pn.boog && s.length === 4) {   // 1.2.7 (wens 92): een ronding zonder lijnen tussen de stukjes
+              ctx.beginPath(); ctx.moveTo(s[0][0], s[0][1]); ctx.lineTo(s[1][0], s[1][1]); ctx.moveTo(s[3][0], s[3][1]); ctx.lineTo(s[2][0], s[2][1]);
+              if (pn.eerste) { ctx.moveTo(s[0][0], s[0][1]); ctx.lineTo(s[3][0], s[3][1]); }
+              if (pn.laatste) { ctx.moveTo(s[1][0], s[1][1]); ctx.lineTo(s[2][0], s[2][1]); }
+            }
+            ctx.lineWidth = 1.2; ctx.strokeStyle = cam0 ? 'rgba(255,255,255,.85)' : 'rgba(40,40,40,.55)'; ctx.stroke();
           }
           if (voor) pn.kz.forEach(kz);
         });
@@ -4775,27 +4955,69 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       platKz.filter(kzZicht).forEach(kozijn);
       // de koppellijnen op de grond
-      if (!BOUW3D && !KLEIN) m.gevels.forEach(function (g) { if (sn && (g.P.peil < lo || g.P.peil > hi)) return; var s = g.P.pts.map(function (q) { return sc([q[0], q[1], g.P.peil]); }); ctx.beginPath(); s.forEach(function (q, i) { if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }); ctx.lineWidth = 3; ctx.strokeStyle = KP_KLEUR; ctx.stroke(); });
+      if (!BOUW3D && !KLEIN) m.gevels.forEach(function (g) { if (sn && (g.P.peil < lo || g.P.peil > hi)) return; var s = (gladVan[g.P.nr.toLowerCase()] || g.P).pts.map(function (q) { return sc([q[0], q[1], g.P.peil]); }); ctx.beginPath(); s.forEach(function (q, i) { if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }); ctx.lineWidth = 3; ctx.strokeStyle = KP_KLEUR; ctx.stroke(); });
       // de gevels: van ver naar dichtbij; de kozijnen op de kant die naar je toe staat erna, anders ervoor
       var n0 = proj([0, 0, 0])[2];
-      panelen.map(function (pn) { return { pn: pn, d: proj([(pn.A[0] + pn.B[0]) / 2, (pn.A[1] + pn.B[1]) / 2, (pn.zt + pn.zb) / 2])[2] }; }).sort(function (a, b) { return b.d - a.d; }).forEach(function (x) {
-        var pn = x.pn, voor = proj(pn.n)[2] - n0 < 0, P = pn.P, ua = pn.ua, ub = pn.ub;
+      /** Een gevelvlak klaarzetten: voor (naar je toe), de zichtbare kozijnen en een functie die het vlak tekent (null als de snede het helemaal weghaalt). */
+      function deelVan(pn) {
+        var voor = proj(pn.n)[2] - n0 < 0, P = pn.P, ua = pn.ua, ub = pn.ub;
         function f(u, v) { var a = (u - ua) / ((ub - ua) || 1); return [pn.A[0] + a * (pn.B[0] - pn.A[0]), pn.A[1] + a * (pn.B[1] - pn.A[1]), P.peil + (P.v0 - v) * P.sy]; }
         // 0.9: een snede knipt het gevelvlak af; kozijnen die door de snede gaan blijven heel
         var vt = 0, vb = pn.t.h, kzz = pn.kz.filter(kzZicht);
         if (sn) {
           var zt = Math.max(pn.zt, pn.zb), zb = Math.min(pn.zt, pn.zb), ct = Math.min(zt, hi), cb = Math.max(zb, lo);
-          if (ct <= cb + 1) { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); kzz.forEach(kozijn); return; }
+          if (ct <= cb + 1) return { voor: voor, kzz: kzz, teken: null };
           vt = P.v0 - (ct - P.peil) / P.sy; vb = P.v0 - (cb - P.peil) / P.sy;
         }
-        var hoek = [sc(f(ua, vt)), sc(f(ub, vt)), sc(f(ub, vb)), sc(f(ua, vb))];
+        return { voor: voor, kzz: kzz, teken: function () {
+          var hoek = [sc(f(ua, vt)), sc(f(ub, vt)), sc(f(ub, vb)), sc(f(ua, vb))], vul = null;
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          if (pn.boog) {   // 1.2.7 (wens 92): een stukje van een ronde gevel: licht gearceerd naar de rand toe, zodat hij rond oogt; een halve beeldpunt breder, zodat er geen naadjes tussen de stukjes te zien zijn
+            var ex = hoek[1][0] - hoek[0][0], ey = hoek[1][1] - hoek[0][1], el2 = Math.hypot(ex, ey) || 1; ex = ex / el2 * 0.6; ey = ey / el2 * 0.6;
+            if (!pn.eerste) { hoek[0] = [hoek[0][0] - ex, hoek[0][1] - ey]; hoek[3] = [hoek[3][0] - ex, hoek[3][1] - ey]; }
+            if (!pn.laatste) { hoek[1] = [hoek[1][0] + ex, hoek[1][1] + ey]; hoek[2] = [hoek[2][0] + ex, hoek[2][1] + ey]; }
+            var dk = Math.max(0, Math.min(1, -(proj(pn.n)[2] - n0))), fc = 0.8 + 0.2 * dk, bs = BOUW3D && document.documentElement.getAttribute('data-thema') === 'donker' ? [138, 146, 155] : [255, 255, 255];
+            vul = 'rgb(' + bs.map(function (c) { return Math.round(c * fc); }).join(',') + ')';
+          }
+          textuur(pn.t, f, hoek, sn ? (voor ? 0.5 : 0.35) : voor ? 0.95 : 0.8, vul);   // 0.9: gesneden: de gevels half doorzichtig, zodat de laag zichtbaar is
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          if (pn.boog) {   // 1.2.7: geen lijnen tussen de stukjes van een ronding, alleen boven- en onderrand (en de uiteinden)
+            ctx.beginPath(); ctx.moveTo(hoek[0][0], hoek[0][1]); ctx.lineTo(hoek[1][0], hoek[1][1]); ctx.moveTo(hoek[3][0], hoek[3][1]); ctx.lineTo(hoek[2][0], hoek[2][1]);
+            if (pn.eerste) { ctx.moveTo(hoek[0][0], hoek[0][1]); ctx.lineTo(hoek[3][0], hoek[3][1]); }
+            if (pn.laatste) { ctx.moveTo(hoek[1][0], hoek[1][1]); ctx.lineTo(hoek[2][0], hoek[2][1]); }
+          } else pad(hoek);
+          ctx.lineWidth = 1.2; ctx.strokeStyle = 'rgba(40,40,40,.55)'; ctx.stroke();
+          if (KLEIN && opt.actief === pn.t.id) { ctx.lineWidth = 2.5; ctx.strokeStyle = '#d4a017'; ctx.stroke(); }   // 1.2.2: de gevel die open staat
+          gHits.push({ t: pn.t, poly: hoek, f: f, ua: ua });
+        } };
+      }
+      function diepte(pn) { return proj([(pn.A[0] + pn.B[0]) / 2, (pn.A[1] + pn.B[1]) / 2, (pn.zt + pn.zb) / 2])[2]; }
+      // 1.2.7 (wens 92): een ronding is een geheel: eerst de kozijnen en vlakken aan de achterkant, dan de vlakken en kozijnen aan de voorkant
+      var groepen = {}, eenheden = [];
+      panelen.forEach(function (pn) {
+        if (!pn.boog) { eenheden.push({ pn: pn, d: diepte(pn) }); return; }
+        if (!groepen[pn.boog]) { groepen[pn.boog] = { lijst: [], d: 0 }; eenheden.push(groepen[pn.boog]); }
+        groepen[pn.boog].lijst.push({ pn: pn, d: diepte(pn) });
+      });
+      eenheden.forEach(function (e) { if (e.lijst) e.d = e.lijst.reduce(function (a, x) { return a + x.d; }, 0) / e.lijst.length; });
+      eenheden.sort(function (a, b) { return b.d - a.d; }).forEach(function (e) {
+        if (!e.lijst) {
+          var x = deelVan(e.pn);
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          if (!x.teken) { x.kzz.forEach(kozijn); return; }
+          if (!x.voor) x.kzz.forEach(kozijn);
+          x.teken();
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          if (x.voor) x.kzz.forEach(kozijn);
+          return;
+        }
+        var delen = e.lijst.sort(function (a, b) { return b.d - a.d; }).map(function (y) { return deelVan(y.pn); });
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        if (!voor) kzz.forEach(kozijn);
-        textuur(pn.t, f, hoek, sn ? (voor ? 0.5 : 0.35) : voor ? 0.95 : 0.8);   // 0.9: gesneden: de gevels half doorzichtig, zodat de laag zichtbaar is
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0); pad(hoek); ctx.lineWidth = 1.2; ctx.strokeStyle = 'rgba(40,40,40,.55)'; ctx.stroke();
-        if (KLEIN && opt.actief === pn.t.id) { ctx.lineWidth = 2.5; ctx.strokeStyle = '#d4a017'; ctx.stroke(); }   // 1.2.2: de gevel die open staat
-        gHits.push({ t: pn.t, poly: hoek, f: f, ua: ua });
-        if (voor) kzz.forEach(kozijn);
+        delen.forEach(function (x) { if (!x.voor || !x.teken) x.kzz.forEach(kozijn); });
+        delen.forEach(function (x) { if (!x.voor && x.teken) x.teken(); });
+        delen.forEach(function (x) { if (x.voor && x.teken) x.teken(); });
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        delen.forEach(function (x) { if (x.voor && x.teken) x.kzz.forEach(kozijn); });
       });
       // de referentiepunten
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -4912,6 +5134,11 @@
     });
     return {
       teken: teken, staat: st, labels: function () { return refLabels; },   // 1.1: hoeveel punten met coordinaten er nu staan (voor de toets)
+      rond: function () {   // 1.2.7 (wens 92, voor de toets): de stukjes van de rondingen en de kozijnen erop
+        var bp = panelen.filter(function (x) { return x.boog; }), g = {}; bp.forEach(function (x) { g[x.boog] = (g[x.boog] || 0) + 1; });
+        return { panelen: panelen.length, rond: bp.length, rondingen: Object.keys(g).length, kozijnen: bp.reduce(function (a, x) { return a + x.kz.length; }, 0), punten: bp.reduce(function (a, x) { return a.concat(x.kz.map(function (z) { return z.pts.length; })); }, []),
+          naden: bp.filter(function (x) { return !x.eerste; }).map(function (x) { return [x.A[0], x.A[1]]; }), boven: bp.length ? bp[0].zt : 0 };
+      },
       stand: function (n) { var x = KP.STANDEN[n] || KP.STANDEN.schuin; st.draai = x[0]; st.hoogte = x[1]; proj = KP.kijk(st.draai, st.hoogte); passend(); teken(); },
       passend: function () { proj = KP.kijk(st.draai, st.hoogte); passend(); teken(); },
       hits: function () { return hits; }, gevels: function () { return gHits; }, scherm: function (q) { return sc(q); }, draaipunt: function (x, y) { return draaipunt(x, y); }, geladen: function () { return Object.keys(beelden).length; },
@@ -8827,6 +9054,9 @@
     Lokaal.opslagGebruik().then(function (e) { gebruik.textContent = e && e.usage !== undefined ? getal(Math.round(e.usage / 1048576)) + ' MB in gebruik' + (e.quota ? ' (er past ongeveer ' + getal(Math.round(e.quota / 1048576)) + ' MB)' : '') : 'onbekend'; });
     var vast = el('span', { class: 'zacht' }, '');
     if (navigator.storage && navigator.storage.persisted) navigator.storage.persisted().then(function (x) { vast.textContent = x ? 'De browser houdt de gegevens vast.' : 'De browser kan de gegevens opruimen als de opslag vol raakt of de app lang niet gebruikt is: installeer de app (zie de uitleg) of kies Vastzetten, en deel het project op tijd.'; }, function () { });
+    blokken.push(el('div', { class: 'blok', 'data-blok': 'welkom' }, el('h2', null, 'Welkom en installeren'),   // 1.2.7 (wens 94)
+      el('p', { class: 'zacht klein' }, 'Wat de app is, hoe je hem op een telefoon of pc installeert, en hoe je projecten tussen toestellen deelt.'),
+      el('button', { class: 'knop', type: 'button', 'data-knop': 'welkom-open', onclick: function () { S.welkomTerug = location.hash || '#/beheer'; ga('#/welkom'); } }, 'Uitleg en installeren')));
     blokken.push(el('div', { class: 'blok' }, el('h2', null, 'Dit toestel'),
       el('label', { class: 'veld' }, el('span', null, 'Naam van dit toestel (staat bij wat je invult en in het projectbestand)'),
         el('div', { class: 'rij', style: 'flex-wrap:nowrap' }, naam, el('button', {
@@ -8947,20 +9177,70 @@
   }
 
   // ------------------------------------------------------------------ start
+  // 1.2.7 (wens 93): een nieuwe versie (een nieuwe service worker die wacht) = een balk "Er is een nieuwe versie (1.x.y)" met de knop Bijwerken.
+  // Pas na die tik neemt de nieuwe versie het over en herlaadt de app; nooit vanzelf, dus nooit midden in het invullen.
+  // Draait deze pagina al de nieuwe code (via het netwerk opgehaald), dan gaat de nieuwe service worker stil aan, zonder herladen.
+  var UPD = { reg: null, gevraagd: false, stil: false, balk: null, versie: null, w: null };
+  /** De versie van een service worker (bericht 'versie'), of null als hij niet antwoordt (een versie van voor 1.2.7). */
+  function swVersie(w) {
+    return new Promise(function (klaar) {
+      if (!w || !window.MessageChannel) { klaar(null); return; }
+      var c = new MessageChannel(), t = setTimeout(function () { klaar(null); }, 3000);
+      c.port1.onmessage = function (e) { clearTimeout(t); klaar(typeof e.data === 'string' ? e.data : null); };
+      try { w.postMessage({ soort: 'versie' }, [c.port2]); } catch (e) { clearTimeout(t); klaar(null); }
+    });
+  }
+  function updateBalk(w, versie) {
+    UPD.w = w || null; UPD.versie = versie || null;
+    if (UPD.balk) UPD.balk.remove();
+    var knop = el('button', { class: 'knop hoofd klein', type: 'button', 'data-knop': 'bijwerken', onclick: bijwerken }, 'Bijwerken');
+    UPD.balk = el('div', { class: 'update-balk', role: 'status', 'data-update': versie || '?' },
+      el('span', null, 'Er is een nieuwe versie' + (versie ? ' (' + versie + ')' : '') + '.'), knop,
+      el('button', { class: 'update-later', type: 'button', 'aria-label': 'Later', title: 'Later (de balk komt terug bij de volgende start)', onclick: function () { UPD.balk.remove(); UPD.balk = null; } }, '×'));
+    document.body.appendChild(UPD.balk);
+  }
+  /** De knop Bijwerken: eerst bewaren wat open staat en de wachtrij wegschrijven, dan de nieuwe versie laten overnemen en herladen. */
+  function bijwerken() {
+    if (paneel) { if (!bewaarMaat()) return; sluitPaneel(); }
+    var w = UPD.w;
+    UPD.gevraagd = true;
+    if (UPD.balk) { var b = UPD.balk.querySelector('[data-knop=bijwerken]'); if (b) { b.disabled = true; b.textContent = 'Bezig ...'; } }
+    (S.wachtrij.length ? synchroniseer(true) : Promise.resolve()).catch(function () { }).then(function () {
+      if (w && w.state === 'installed') { w.postMessage({ soort: 'bijwerken' }); setTimeout(function () { location.reload(); }, 4000); }   // reserve: als het overnemen niet komt
+      else location.reload();   // de nieuwe versie is al actief (een ander venster koos Bijwerken)
+    });
+  }
+  function swStart() {
+    var sw = navigator.serviceWorker, hadSw = !!sw.controller;
+    sw.addEventListener('controllerchange', function () {
+      if (!hadSw) { hadSw = true; return; }   // de eerste keer: niets te herladen
+      if (UPD.gevraagd) { location.reload(); return; }   // na de tik op Bijwerken
+      if (UPD.stil) { UPD.stil = false; return; }
+      // een ander venster koos Bijwerken, of een oude versie nam het over: niet herladen, de balk tonen als deze pagina oudere code heeft
+      swVersie(sw.controller).then(function (v) { if (v !== VERSIE) updateBalk(null, v); });
+    });
+    function bekijk(w) {
+      if (!w || !sw.controller) return;   // geen vorige versie: niets bij te werken
+      swVersie(w).then(function (v) {
+        if (w.state !== 'installed') return;   // nam het al over (een app van voor 1.2.7)
+        if (v === VERSIE) { UPD.stil = true; w.postMessage({ soort: 'bijwerken' }); return; }   // deze pagina draait al de nieuwe code
+        updateBalk(w, v);
+      });
+    }
+    function volg(w) { if (!w) return; if (w.state === 'installed') bekijk(w); else w.addEventListener('statechange', function () { if (w.state === 'installed') bekijk(w); }); }
+    sw.register('sw.js', { updateViaCache: 'none' }).then(function (reg) {
+      UPD.reg = reg;
+      if (reg.waiting) bekijk(reg.waiting);
+      if (reg.installing) volg(reg.installing);
+      reg.addEventListener('updatefound', function () { volg(reg.installing); });
+      // af en toe kijken of er een nieuwe versie is: elk half uur, en als de app weer in beeld komt
+      setInterval(function () { reg.update().catch(function () { }); }, 30 * 60 * 1000);
+      document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') reg.update().catch(function () { }); });
+    }).catch(function () { });
+  }
   function start() {
     if ('serviceWorker' in navigator && window.isSecureContext && location.protocol !== 'file:') {
-      try {
-        // 1.2: een nieuwe versie (nieuwe service worker) neemt het over: dan een keer herladen, zodat je meteen met de nieuwe versie werkt
-        var hadSw = !!navigator.serviceWorker.controller, herladen = false;
-        navigator.serviceWorker.addEventListener('controllerchange', function () {
-          if (!hadSw || herladen) { hadSw = true; return; }
-          herladen = true;
-          var a = document.activeElement;
-          if (S.dialoog || (a && /^(INPUT|TEXTAREA)$/.test(a.tagName))) { toast('Er staat een nieuwe versie klaar: herlaad de pagina als je klaar bent.', 'ok'); return; }
-          (S.wachtrij.length ? synchroniseer(true) : Promise.resolve()).catch(function () { }).then(function () { location.reload(); });
-        });
-        navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(function () { });
-      } catch (e) { }
+      try { swStart(); } catch (e) { }
     }
     Lokaal.start().then(function () { return Promise.all([DB.get('kv', 'wachtrij'), DB.get('kv', 'conflicten')]); }).then(function (r) {
       S.wachtrij = r[0] || []; S.conflicten = r[1] || [];
@@ -9000,6 +9280,6 @@
       if (S.route && (S.route.naam === 'kozijn' || S.route.naam === 'overzicht' || telefoonBouw() !== document.body.classList.contains('tw-bouw'))) render(true);   // 1.2.1 (B5): ook als het scherm van telefoon naar pc wisselt (of andersom)
     }, 250);
   });
-  window.__inmeten = { S: S, synchroniseer: synchroniseer, zicht: zicht, vrijVerwerk: vrijVerwerk, matenVan: matenVan, openMaat: openMaat, inlezen: inlezen, delen: delen, leesThema: leesThema };
+  window.__inmeten = { S: S, synchroniseer: synchroniseer, zicht: zicht, vrijVerwerk: vrijVerwerk, matenVan: matenVan, openMaat: openMaat, inlezen: inlezen, delen: delen, leesThema: leesThema, upd: UPD };
   start();
 })();

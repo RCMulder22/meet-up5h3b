@@ -78,11 +78,15 @@
       var p0 = Number(kp.peil0), hh = h > 0 ? h : 1e6;
       if (isFinite(p0) && p0 >= -hh && p0 <= 2 * hh) r.peil0 = rond(p0, 2); else mis('De peil-0-lijn klopt niet: geen hoogte in de tekening of buiten de tekening.');
     }
+    if (!plat && kp.vlak !== undefined && kp.vlak !== null) {   // 1.2.7 (wens 63): het vlak van de gevel, vier hoeken (linksboven, rechtsboven, rechtsonder, linksonder)
+      var vq = Array.isArray(kp.vlak) && kp.vlak.length === 4 ? kp.vlak.map(function (p) { return punt(p, w, h); }) : null;
+      if (vq && vq.every(Boolean) && vlakGoed(vq)) r.vlak = vq; else mis('Het vlak heeft vier hoeken die samen een gewone vierhoek maken (niet gekruist of ingedeukt).');
+    }
     if (!plat) delete r.nulpunt;
     return r;
   }
   /** Leeg = geen nummer, geen lijnen, geen nulpunt en geen laag. */
-  function leeg(kp) { return !kp || (!kp.nr && !(kp.lijnen || []).length && !kp.nulpunt && !kp.laag && !(kp.peil0 !== undefined && kp.peil0 !== null)); }
+  function leeg(kp) { return !kp || (!kp.nr && !(kp.lijnen || []).length && !kp.nulpunt && !kp.laag && !(kp.peil0 !== undefined && kp.peil0 !== null) && !kp.vlak); }
   /** 0.9: een laag nakijken: { naam, peil } of null. */
   function controleerLaag(x) {
     if (!x || typeof x !== 'object') return null;
@@ -359,6 +363,125 @@
     return r;
   }
 
+  // ------------------------------------------------------------------ 1.2.7 (wens 92): een ronding in de plattegrond herkennen en glad maken
+  var BOOG_MIN_HOEK = 0.4, BOOG_MAX_HOEK = 35, BOOG_MIN_KNIK = 3, BOOG_STAP = 4;   // graden; minstens 3 knikjes achter elkaar; glad in stapjes van hooguit 4 graden
+  /** Een cirkel door punten (kleinste kwadraten): { c: [x, y], r } of null. */
+  function cirkelDoor(pts) {
+    var n = pts.length, mx = 0, my = 0;
+    pts.forEach(function (p) { mx += p[0] / n; my += p[1] / n; });
+    var Suu = 0, Svv = 0, Suv = 0, Suuu = 0, Svvv = 0, Suvv = 0, Svuu = 0;
+    pts.forEach(function (p) {
+      var u = p[0] - mx, v = p[1] - my;
+      Suu += u * u; Svv += v * v; Suv += u * v; Suuu += u * u * u; Svvv += v * v * v; Suvv += u * v * v; Svuu += v * u * u;
+    });
+    var det = Suu * Svv - Suv * Suv;
+    if (Math.abs(det) < EPS) return null;
+    var b1 = (Suuu + Suvv) / 2, b2 = (Svvv + Svuu) / 2, uc = (b1 * Svv - b2 * Suv) / det, vc = (Suu * b2 - Suv * b1) / det;
+    var r = Math.sqrt(uc * uc + vc * vc + (Suu + Svv) / n);
+    return isFinite(r) ? { c: [uc + mx, vc + my], r: r } : null;
+  }
+  /** De rondingen in een lijn (punten in mm): stukken van minstens 3 kleine knikjes achter elkaar, dezelfde kant op, die samen op een cirkel liggen.
+      Geeft [{ van, tot (index van het eerste en laatste punt), c, r, hoek (graden, met teken) }]. Een geknikte gevel (grote knikken) blijft zoals hij is. */
+  function bogen(pts) {
+    var n = (pts || []).length, uit = [];
+    if (n < BOOG_MIN_KNIK + 2) return uit;
+    var knik = [0], len = [];
+    for (var i = 0; i < n - 1; i++) len.push(Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]));
+    for (i = 1; i < n - 1; i++) {
+      var ax = pts[i][0] - pts[i - 1][0], ay = pts[i][1] - pts[i - 1][1], bx = pts[i + 1][0] - pts[i][0], by = pts[i + 1][1] - pts[i][1];
+      knik.push(Math.atan2(ax * by - ay * bx, ax * bx + ay * by) * 180 / Math.PI);
+    }
+    function klein(a) { return Math.abs(a) >= BOOG_MIN_HOEK && Math.abs(a) <= BOOG_MAX_HOEK; }
+    i = 1;
+    while (i < n - 1) {
+      if (!klein(knik[i])) { i++; continue; }
+      var j = i, teken = knik[i] > 0;
+      while (j + 1 < n - 1 && klein(knik[j + 1]) && (knik[j + 1] > 0) === teken) j++;
+      // het stuk van punt i-1 tot j+1: knikken i..j
+      var a = i - 1, b = j + 1;
+      while (b - a >= BOOG_MIN_KNIK + 1) {
+        var sub = pts.slice(a, b + 1), ls = len.slice(a, b), lmin = Math.min.apply(null, ls), lmax = Math.max.apply(null, ls), ok = false;
+        var cr = lmin > EPS && lmax / lmin <= 4 ? cirkelDoor(sub) : null;
+        if (cr && cr.r > lmax) {
+          var tol = Math.max(15, cr.r * 0.01), dev = 0;
+          sub.forEach(function (p) { dev = Math.max(dev, Math.abs(Math.hypot(p[0] - cr.c[0], p[1] - cr.c[1]) - cr.r)); });
+          ok = dev <= tol;
+        }
+        if (ok) {
+          var som = 0; for (var q = a + 1; q < b; q++) som += knik[q];
+          uit.push({ van: a, tot: b, c: [rond(cr.c[0], 1), rond(cr.c[1], 1)], r: rond(cr.r, 1), hoek: rond(som, 2) });
+          break;
+        }
+        b--;   // past niet op een cirkel: kijk of het begin wel een ronding is
+      }
+      var gevonden = uit.length && uit[uit.length - 1].van === a;
+      i = gevonden ? uit[uit.length - 1].tot + 1 : j + 1;
+    }
+    return uit;
+  }
+  /** De lijn met elke ronding glad: de punten op de cirkel, in stapjes van hooguit 4 graden (nooit minder punten dan er waren).
+      De begin- en eindpunten van een ronding blijven precies staan. Geeft { pts, rond: per stuk het nummer van de ronding of -1, bogen }. */
+  function glad(pts) {
+    var bg = bogen(pts), uit = [], rondS = [];
+    if (!bg.length) return { pts: (pts || []).map(function (p) { return p.slice(); }), rond: (pts || []).slice(1).map(function () { return -1; }), bogen: [] };
+    var i = 0;
+    bg.forEach(function (b, bi) {
+      for (; i < b.van; i++) { uit.push(pts[i].slice()); rondS.push(-1); }
+      var A = pts[b.van], B = pts[b.tot], c = b.c;
+      var t0 = Math.atan2(A[1] - c[1], A[0] - c[0]), t1 = Math.atan2(B[1] - c[1], B[0] - c[0]), r0 = Math.hypot(A[0] - c[0], A[1] - c[1]), r1 = Math.hypot(B[0] - c[0], B[1] - c[1]);
+      var sweep = t1 - t0;
+      if (b.hoek > 0) { while (sweep <= 0) sweep += 2 * Math.PI; } else { while (sweep >= 0) sweep -= 2 * Math.PI; }
+      var m = Math.max(b.tot - b.van, Math.ceil(Math.abs(sweep) * 180 / Math.PI / BOOG_STAP));
+      for (var k = 0; k < m; k++) {
+        var f = k / m, t = t0 + sweep * f, r = r0 + (r1 - r0) * f;
+        uit.push(k === 0 ? A.slice() : [c[0] + r * Math.cos(t), c[1] + r * Math.sin(t)]); rondS.push(bi);
+      }
+      i = b.tot;
+    });
+    for (; i < pts.length; i++) { uit.push(pts[i].slice()); if (i < pts.length - 1) rondS.push(-1); }
+    return { pts: uit, rond: rondS, bogen: bg };
+  }
+
+  // ------------------------------------------------------------------ 1.2.7 (wens 63): het vlak van een gevel (vier hoeken) en rechtzetten
+  /** Een functie (u, v) in [0, 1] x [0, 1] -> punt in de vierhoek q (linksboven, rechtsboven, rechtsonder, linksonder): het perspectief van het vlak. */
+  function vierhoek(q) {
+    var x0 = q[0][0], y0 = q[0][1], x1 = q[1][0], y1 = q[1][1], x2 = q[2][0], y2 = q[2][1], x3 = q[3][0], y3 = q[3][1];
+    var dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3, dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3, a, b, c, d, e, f, g, h;
+    if (Math.abs(dx3) < 1e-9 && Math.abs(dy3) < 1e-9) { a = x1 - x0; b = x2 - x1; c = x0; d = y1 - y0; e = y2 - y1; f = y0; g = 0; h = 0; }
+    else {
+      var den = dx1 * dy2 - dx2 * dy1 || EPS;
+      g = (dx3 * dy2 - dx2 * dy3) / den; h = (dx1 * dy3 - dx3 * dy1) / den;
+      a = x1 - x0 + g * x1; b = x3 - x0 + h * x3; c = x0; d = y1 - y0 + g * y1; e = y3 - y0 + h * y3; f = y0;
+    }
+    return function (u, v) { var w = g * u + h * v + 1; return [(a * u + b * v + c) / w, (d * u + e * v + f) / w]; };
+  }
+  /** Is de vierhoek bol (geen gekruiste of ingedeukte hoek) en niet te klein? */
+  function vlakGoed(q) {
+    if (!Array.isArray(q) || q.length !== 4) return false;
+    var teken = 0, opp = 0;
+    for (var i = 0; i < 4; i++) {
+      var A = q[i], B = q[(i + 1) % 4], C = q[(i + 2) % 4], k = (B[0] - A[0]) * (C[1] - B[1]) - (B[1] - A[1]) * (C[0] - B[0]);
+      if (Math.abs(k) < 1e-9) return false;
+      if (!teken) teken = k > 0 ? 1 : -1; else if ((k > 0 ? 1 : -1) !== teken) return false;
+      opp += A[0] * B[1] - B[0] * A[1];
+    }
+    return Math.abs(opp) / 2 > 1;
+  }
+  /** Is het vlak (bijna) een rechte rechthoek: liggende boven- en onderrand, staande zijkanten (binnen 0,5 % van de maat)? */
+  function vlakRecht(q) {
+    if (!vlakGoed(q)) return false;
+    var b = Math.max(Math.abs(q[1][0] - q[0][0]), Math.abs(q[2][0] - q[3][0])), h = Math.max(Math.abs(q[3][1] - q[0][1]), Math.abs(q[2][1] - q[1][1])), tol = 0.005 * Math.max(b, h);
+    return Math.abs(q[0][1] - q[1][1]) <= tol && Math.abs(q[3][1] - q[2][1]) <= tol && Math.abs(q[0][0] - q[3][0]) <= tol && Math.abs(q[1][0] - q[2][0]) <= tol;
+  }
+  /** De maat van het rechtgezette beeld in beeldpunten: de langste boven/onderrand en de langste zijkant; met de echte maat (mm) de verhouding daaruit. */
+  function vlakMaat(q, breedteMm, hoogteMm) {
+    function d(a, b) { return Math.hypot(b[0] - a[0], b[1] - a[1]); }
+    var b = Math.max(d(q[0], q[1]), d(q[3], q[2])), h = Math.max(d(q[0], q[3]), d(q[1], q[2]));
+    if (breedteMm > 0 && hoogteMm > 0) { var s = Math.sqrt(b * h / (breedteMm * hoogteMm)); b = breedteMm * s; h = hoogteMm * s; }
+    var max = 4000, f = Math.min(1, max / Math.max(b, h));
+    return [Math.max(2, Math.round(b * f)), Math.max(2, Math.round(h * f))];
+  }
+
   // ------------------------------------------------------------------ de 3D-projectie (loodrecht, geen perspectief)
   /** Kijkrichting: draai (om z, graden) en hoogte (0 = recht van voren, 90 = recht van boven). Geeft een functie xyz -> [X, Y (omhoog), diepte (groter = verder weg)]. */
   function kijk(draai, hoogte) {
@@ -375,6 +498,7 @@
     RE_NR: RE_NR, GRENS_PCT: GRENS_PCT, MAX_LIJNEN: MAX_LIJNEN, STANDEN: STANDEN, HOOGTE_PLAT: HOOGTE_PLAT,
     nrVan: nrVan, controleerKp: controleerKp, leeg: leeg, controleerLaag: controleerLaag, laagVan: laagVan, peilVan: peilVan, lagen: lagen, lijnVanKozijn: lijnVanKozijn, nrVanKozijn: nrVanKozijn,
     lengteVan: lengteVan, polylijn: polylijn, opLijn: opLijn, naarXyz: naarXyz, naarGevel: naarGevel,
+    cirkelDoor: cirkelDoor, bogen: bogen, glad: glad, vierhoek: vierhoek, vlakGoed: vlakGoed, vlakRecht: vlakRecht, vlakMaat: vlakMaat,   // 1.2.7 (wens 92, 63)
     verzamel: verzamel, bereken: bereken, exportBlok: exportBlok, plekExport: plekExport, schaalUitKoppeling: schaalUitKoppeling, kijk: kijk
   };
 })();

@@ -11,7 +11,7 @@
 'use strict';
 (function () {
   var M = window.Maten, V = window.Vorm, O = window.Opmeting, K = window.Koppel, F = window.Fase, OP = window.Opname;
-  var VERSIE = '1.2.6', FORMAAT = 1;
+  var VERSIE = '1.2.7', FORMAAT = 1;
   var KAN = 'KAN', BOUW = 'BOUW';
   var RE_ID = /^[A-Za-z0-9_\-]{6,64}$/;
   var RE_WERK = /^[A-Za-z0-9][A-Za-z0-9\-_.\/ ]{0,29}$/;
@@ -283,7 +283,7 @@
     };
   }
   /** 0.8: de koppeling van een tekening zoals de schermen haar zien (zonder de versievelden). */
-  function kpZicht(kp) { if (!kp) return null; var r = { nr: kp.nr || '', lijnen: kloon(kp.lijnen || []), nulpunt: kp.nulpunt ? kloon(kp.nulpunt) : null }; if (kp.schaalVan) r.schaalVan = kp.schaalVan; if (kp.laag) r.laag = kloon(kp.laag); if (typeof kp.peil0 === 'number') r.peil0 = kp.peil0; return r; }
+  function kpZicht(kp) { if (!kp) return null; var r = { nr: kp.nr || '', lijnen: kloon(kp.lijnen || []), nulpunt: kp.nulpunt ? kloon(kp.nulpunt) : null }; if (kp.schaalVan) r.schaalVan = kp.schaalVan; if (kp.laag) r.laag = kloon(kp.laag); if (typeof kp.peil0 === 'number') r.peil0 = kp.peil0; if (kp.vlak) r.vlak = kloon(kp.vlak); return r; }
   /** De tekeningen en kozijnen zoals de schermen ze zien, met de fases (1.0). */
   function projectZicht(p, rol) {
     var c = compleet();
@@ -603,7 +603,7 @@
     moetKantoor(rol);
     var p = projectVan(d.id, 'tekeningen'), t = moetTekening(p, d.id), oud = t.kp || {};
     if (d.laag !== undefined && d.laag !== null && t.gebruik !== 'plattegrond') throw Fout('Alleen een plattegrond heeft een laag.');
-    var c = K.controleerKp({ nr: d.nr !== undefined ? d.nr : oud.nr, lijnen: d.lijnen !== undefined ? d.lijnen : oud.lijnen, nulpunt: d.nulpunt !== undefined ? d.nulpunt : oud.nulpunt, schaalVan: oud.schaalVan, laag: d.laag !== undefined ? d.laag : oud.laag, peil0: d.peil0 !== undefined ? d.peil0 : oud.peil0 }, t.gebruik, t.w, t.h, true);
+    var c = K.controleerKp({ nr: d.nr !== undefined ? d.nr : oud.nr, lijnen: d.lijnen !== undefined ? d.lijnen : oud.lijnen, nulpunt: d.nulpunt !== undefined ? d.nulpunt : oud.nulpunt, schaalVan: oud.schaalVan, laag: d.laag !== undefined ? d.laag : oud.laag, peil0: d.peil0 !== undefined ? d.peil0 : oud.peil0, vlak: d.vlak !== undefined ? d.vlak : oud.vlak }, t.gebruik, t.w, t.h, true);
     if (d.peil0 !== undefined && d.peil0 !== null && t.gebruik === 'plattegrond') throw Fout('Alleen een gevel heeft een peil-0-lijn.');
     var kp = t.kp || { hist: [] };
     kp.nr = c.nr; kp.lijnen = c.lijnen;
@@ -611,6 +611,7 @@
     if (c.schaalVan) kp.schaalVan = c.schaalVan; else delete kp.schaalVan;
     if (c.laag) kp.laag = c.laag; else delete kp.laag;   // 0.9: de laag (naam en peil) van een plattegrond
     if (c.peil0 !== undefined) kp.peil0 = c.peil0; else delete kp.peil0;   // 1.1 (wens 46): de peil-0-lijn van een gevel
+    if (c.vlak) kp.vlak = c.vlak; else delete kp.vlak;   // 1.2.7 (wens 63): het vlak van een gevel
     meta(kp, rol); nieuweVersie(kp); t.kp = kp;
     var meld = koppelSchaal(p, rol);
     return bewaar(p).then(function () { return { meldingen: meld }; });
@@ -975,6 +976,7 @@
         kp.nr = c.nr || ''; kp.lijnen = c.lijnen || [];
         ['nulpunt', 'schaalVan', 'laag'].forEach(function (s) { if (c[s]) kp[s] = c[s]; else delete kp[s]; });
         if (c.peil0 !== undefined) kp.peil0 = c.peil0; else delete kp.peil0;   // 1.1 (wens 46)
+        if (c.vlak) kp.vlak = c.vlak; else delete kp.vlak;   // 1.2.7 (wens 63)
         meta(kp, rol); nieuweVersie(kp); t.kp = kp; kpAnders = true;
       }
       if (x.fv !== undefined) {
@@ -1348,7 +1350,7 @@
     a.v = b.v; a.hist = samenH(a.hist, b.hist); a.t = b.t; a.rol = b.rol; a.pc = b.pc;
     if (p) a.n = ++p.n;
   }
-  var KPV = ['nr', 'lijnen', 'nulpunt', 'schaalVan', 'laag', 'peil0'];   // 1.1: ook de peil-0-lijn van een gevel   // 0.9: ook de laag van een plattegrond   // 0.8: de koppeling van een tekening (eigen register 'kp')
+  var KPV = ['nr', 'lijnen', 'nulpunt', 'schaalVan', 'laag', 'peil0', 'vlak'];   // 1.2.7: ook het vlak van een gevel   // 1.1: ook de peil-0-lijn van een gevel   // 0.9: ook de laag van een plattegrond   // 0.8: de koppeling van een tekening (eigen register 'kp')
   var VELD_W = ['w'], OND = ['soort', 'positie', 'vanaf', 'opm', 'weg'].concat(EXTRA), KOZ = ['merk', 'vorm', 'pts', 'geo', 'aanzicht', 'muur', 'fase', 'tekening', 'wasMerk'], TEK = ['naam', 'schaal', 'gebruik'], INFO = ['werknummer', 'adres', 'omschrijving', 'archief'];
   var FASV = ['lijst'], FVV = ['vlakken'];   var KAARTV = ['punten', 'noord'];   // 1.2.3 (wens 82): de plek van een plattegrond op de kaart (eigen register; de nieuwste wint)
     // 1.0: de fases van een project, de vlakken op een tekening (elk een eigen register; de nieuwste wint)
