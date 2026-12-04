@@ -364,7 +364,10 @@
     return x < y ? -1 : x > y ? 1 : 0;
   }
 
+  /** 1.2.3 (wens 84): de naam die de gebruiker ziet: een tussendorpel heet TD (in het projectbestand blijft de soort 'TO', formaat 1). */
+  function soortNaam(s) { return s === 'TO' ? 'TD' : s; }
   window.Maten = {
+    soortNaam: soortNaam,
     VELDEN: VELDEN, FOTO: FOTO, GROEPEN: GROEPEN, GROEPLABEL: GROEPLABEL, GROEPKORT: GROEPKORT, STANDAARD_COMPLEET: STANDAARD_COMPLEET, STANDAARD_COMPLEET_01: STANDAARD_COMPLEET_01,
     ONDERDEEL_SOORTEN: ONDERDEEL_SOORTEN, ALLE_ONDERDELEN: ALLE_ONDERDELEN, VANAF: VANAF, zijdeGrenzen: zijdeGrenzen, FOTO_SOORTEN: FOTO_SOORTEN,
     MSETS: MSETS, ZIJDEN: ZIJDEN, ZIJDE_BINNEN: 'vb.', middenSleutels: middenSleutels, SETNAAM: SETNAAM, TOLERANTIE: TOLERANTIE, RE_KETTING: RE_KETTING, RE_OND: RE_OND, RE_SPRONG: RE_SPRONG,

@@ -262,6 +262,17 @@
   }
   /** Het kleine plattegrondje bij een gevel (wens 60), in mm met y omhoog: de koppellijnen van de plattegrond(en) waar deze gevel aan hangt (grijs),
       de lijn(en) van deze gevel (eigen) en een pijl van buiten naar het midden van de langste lijn ervan. Niet gekoppeld: null. */
+  /** De bolle omhullende (monotone ketting) van punten [x, y]; tegen de klok in, zonder dubbele punten. */
+  function omhullende(p) {
+    p = p.slice().sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+    if (p.length < 3) return p;
+    function kr(o, a, b) { return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]); }
+    var lo = [], hi = [], i;
+    for (i = 0; i < p.length; i++) { while (lo.length >= 2 && kr(lo[lo.length - 2], lo[lo.length - 1], p[i]) <= 0) lo.pop(); lo.push(p[i]); }
+    for (i = p.length - 1; i >= 0; i--) { while (hi.length >= 2 && kr(hi[hi.length - 2], hi[hi.length - 1], p[i]) <= 0) hi.pop(); hi.push(p[i]); }
+    lo.pop(); hi.pop();
+    return lo.concat(hi);
+  }
   function miniPlat(model, tid) {
     if (!model || !model.gevels) return null;
     var eigen = model.gevels.filter(function (g) { return g.P && g.P.tg && g.P.tg.id === tid && g.P.pts && g.P.pts.length >= 2; });
@@ -286,7 +297,9 @@
     }
     var k = [Infinity, Infinity, -Infinity, -Infinity];
     grijs.concat(lijnen).forEach(function (pts) { pts.forEach(function (q) { k[0] = Math.min(k[0], q[0]); k[1] = Math.min(k[1], q[1]); k[2] = Math.max(k[2], q[0]); k[3] = Math.max(k[3], q[1]); }); });
-    return { grijs: grijs, eigen: lijnen, pijl: { p: p, n: n }, kader: k };
+    // 1.2.3 (T11): de omtrek altijd dicht: de bolle omhullende van alle koppellijnen (ook als een gevel nog geen koppellijn heeft)
+    var alle = []; grijs.concat(lijnen).forEach(function (pts) { pts.forEach(function (q) { alle.push([q[0], q[1]]); }); });
+    return { grijs: grijs, eigen: lijnen, pijl: { p: p, n: n }, kader: k, omtrek: omhullende(alle) };
   }
 
   window.Fase = {

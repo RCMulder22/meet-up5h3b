@@ -246,6 +246,8 @@
   function lagen09(I, p1, tPlat) {
     var tVer;
     return I.koppelOpslaan(KAN, { id: tPlat, laag: { naam: 'begane grond', peil: 0 } })
+      // 1.2.3 (wens 82): de plattegrond op de kaart, met verzonnen coordinaten (een plek in het water, geen adres): linksvoor en rechtsvoor (9 m), 20 graden gedraaid
+      .then(function () { return I.kaartOpslaan(KAN, { id: tPlat, punten: [{ u: 400, v: 1100, lat: 52.6499959, lon: 5.4000184 }, { u: 1850, v: 1100, lat: 52.6499723, lon: 5.4001254 }] }); })
       .then(function () { return verdiepingPng(); })
       .then(function (b) { return I.tekeningInladen(KAN, p1, b, 'Plattegrond verdieping.png', 'plattegrond'); })
       .then(function (u) { tVer = u.ids[0]; return I.tekeningSchaal(KAN, { id: tVer, x: PLAT_MM, y: PLAT_MM }); })

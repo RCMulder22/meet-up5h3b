@@ -200,7 +200,7 @@
     vormOnderdelen(k.onderdelen, VOORVELDEN, soorten).forEach(function (o) { nu[o.id] = o; });
     function naam(o, l) {
       var zelf = l.filter(function (x) { return x.soort === o.soort; }).sort(function (a, b) { return (Number(a.f) || 0.5) - (Number(b.f) || 0.5); });
-      return zelf.length > 1 ? ' ' + o.soort + (zelf.indexOf(o) + 1) : '';
+      return zelf.length > 1 ? ' ' + M.soortNaam(o.soort) + (zelf.indexOf(o) + 1) : '';
     }
     var lo = lijst(oud), ln = lijst(nu);
     function plekTs(o, R) { var f = leeg(o.f) ? 0.5 : Number(o.f); return o.soort === 'TS' ? R[0] + f * (R[2] - R[0]) : R[3] - f * (R[3] - R[1]); }
@@ -324,7 +324,7 @@
       if (g.soort === 'ellips') vorm.draaihoek = Number(g.hoek) || 0;   // 1.0 wens 37: een schuin ovaal (graden, tegen de klok in vanuit buiten gezien negatief; 0 = recht)
       var tel = { TS: 0, TO: 0 };
       var tussen = k.onderdelen.filter(function (o) { return o.soort === 'TS' || o.soort === 'TO'; }).sort(function (a, b) { return a.soort < b.soort ? 1 : a.soort > b.soort ? -1 : (Number(a.f) || 0.5) - (Number(b.f) || 0.5); }).map(function (o) {
-        var f = leeg(o.f) ? null : Number(o.f), maat = o.soort === 'TS' ? m.b : m.h, rec = { id: o.id, soort: o.soort, naam: o.soort + (++tel[o.soort]) };
+        var f = leeg(o.f) ? null : Number(o.f), maat = o.soort === 'TS' ? m.b : m.h, rec = { id: o.id, soort: o.soort, naam: M.soortNaam(o.soort) + (++tel[o.soort]) };
         rec.plek_mm = o.positie ? Number(o.positie) : null; rec.plek_vanaf = o.positie ? (o.vanaf || (o.soort === 'TS' ? 'links' : 'onder')) : null;
         rec.plek_verhouding = f; rec.plek_geschat_mm = !o.positie && f !== null && maat ? Math.round(f * maat) : null;
         rec.breedte_mm = o.breedte ? Number(o.breedte) : null;
@@ -423,7 +423,7 @@
   /** Dezelfde inhoud als een CSV voor Excel (; als scheiding, een regel per kozijn). */
   function exportCsv(o) {
     var vaste = M.VELDEN.filter(function (v) { return v.groep !== 'Kozijnhout'; });
-    var kop = ['Werknummer', 'Tekening', 'Soort tekening', 'Merk', 'Status', 'Ingemeten buiten', 'Ingemeten binnen', 'X (mm)', 'Y (mm)', 'Breedte gemeten (mm)', 'Hoogte gemeten (mm)', 'Vorm', 'TS/TO', 'Vakken en vulling', 'Kozijnhout', 'Kruismaten', 'Roeden', 'Roosters', 'Afwijkingen', 'Opmerkingen', "Foto's", 'Fase']
+    var kop = ['Werknummer', 'Tekening', 'Soort tekening', 'Merk', 'Status', 'Ingemeten buiten', 'Ingemeten binnen', 'X (mm)', 'Y (mm)', 'Breedte gemeten (mm)', 'Hoogte gemeten (mm)', 'Vorm', 'TS/TD', 'Vakken en vulling', 'Kozijnhout', 'Kruismaten', 'Roeden', 'Roosters', 'Afwijkingen', 'Opmerkingen', "Foto's", 'Fase']
       .concat(vaste.map(function (v) { return v.label + (v.soort === 'getal' ? ' (mm)' : ''); }), vaste.filter(function (v) { return M.isZijdeMaat(v.sleutel); }).map(function (v) { return v.label + ' vanuit binnen (mm)'; }),
         ['Koppelnummer', 'x linksonder 3D (mm)', 'y linksonder 3D (mm)', 'z linksonder 3D (mm)']);   // 0.8
     var r = [kop.map(cel).join(';')];

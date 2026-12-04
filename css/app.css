@@ -596,17 +596,17 @@ h1 .fase { margin-left: 6px; font-size: 14px; }
 
 /* ---------- 0.8: koppelen en 3D ---------- */
 .tek-vak.met-naast { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 300px; }
-.tek-naast { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 2px solid #7b3fa0; background: var(--doek); }
+.tek-naast { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 2px solid #3f6f8f; background: var(--doek); }
 .naast-kop { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 10px; background: var(--vlak); border-bottom: 1px solid var(--lijn); }
 .naast-kop .zacht { flex: 1 1 140px; }
 .tek-naast .naast-doek { flex: 1 1 auto; min-height: 0; }
 .naast-leeg { padding: 14px; }
-.koppel-vak { margin: 12px 0 4px; padding: 10px; border: 1px solid #7b3fa0; border-radius: 6px; display: flex; flex-direction: column; gap: 6px; }
-.koppel-vak h3 { margin: 0; color: #7b3fa0; }
+.koppel-vak { margin: 12px 0 4px; padding: 10px; border: 1px solid #3f6f8f; border-radius: 6px; display: flex; flex-direction: column; gap: 6px; }
+.koppel-vak h3 { margin: 0; color: #3f6f8f; }
 .koppel-vak .rij { gap: 8px; align-items: center; }
 .koppel-rij { display: flex; gap: 10px; align-items: baseline; text-align: left; background: none; border: 0; border-top: 1px solid var(--lijn); padding: 6px 2px; color: var(--tekst); cursor: pointer; font: inherit; }
 .koppel-rij.waarschuwing { color: var(--oranje, #e07b00); }
-.kp-nr { font-weight: 700; color: #7b3fa0; white-space: nowrap; }
+.kp-nr { font-weight: 700; color: #3f6f8f; white-space: nowrap; }
 .d3-doek { position: relative; height: 68vh; min-height: 320px; margin: 12px 0; background: var(--doek); border: 1px solid var(--lijn); border-radius: 6px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
 .d3-doek canvas { display: block; width: 100%; height: 100%; cursor: grab; }
 .d3-knoppen { align-items: center; }
@@ -615,7 +615,7 @@ h1 .fase { margin-left: 6px; font-size: 14px; }
 .vinkje { display: inline-flex; align-items: center; gap: 6px; }
 @media (max-width: 760px) {
   .tek-vak.met-naast { grid-template-columns: minmax(0, 1fr); grid-template-rows: 48vh 52vh auto; }
-  .tek-naast { border-left: 0; border-top: 2px solid #7b3fa0; }
+  .tek-naast { border-left: 0; border-top: 2px solid #3f6f8f; }
   .d3-doek { height: 62vh; }
 }/* 0.8 wens 27: vakvulling in categorieen */
 .vul-groepen { display: flex; flex-direction: column; gap: 8px; }
@@ -700,7 +700,7 @@ h1 .fase { margin-left: 6px; font-size: 14px; }
 .m3-gdoek { height: 44vh; min-height: 260px; }
 .m3-lijst { display: flex; flex-direction: column; gap: 4px; max-height: 30vh; overflow-y: auto; }
 .m3-gevel { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto auto; gap: 8px; align-items: center; text-align: left; padding: 7px 10px; border: 1px solid var(--lijn); border-radius: 6px; background: var(--vlak); color: var(--tekst); cursor: pointer; font: inherit; }
-.m3-gevel.gekozen { border-color: #7b3fa0; box-shadow: inset 3px 0 0 #7b3fa0; }
+.m3-gevel.gekozen { border-color: var(--goud); box-shadow: inset 3px 0 0 var(--goud); }
 .m3-gnaam { overflow-wrap: anywhere; }
 .m3-vink { font-size: 12px; color: var(--zacht); white-space: nowrap; }
 .m3-vink.ja { color: #2e7d4f; font-weight: 600; }
@@ -950,7 +950,7 @@ body.tw-blad .knop { min-height: 44px; }
 .kz-tek .mvak.wv.klikbaar { cursor: pointer; }
 .tw-vakhit { fill: rgba(0,0,0,0); cursor: pointer; }
 .tw-vakhit.aan { fill: var(--wv-actief); fill-opacity: .16; }
-.tw-vaknr { font: 800 13px var(--letter); fill: var(--zacht); pointer-events: none; }
+.tw-vaknr { font: 800 13px var(--letter); fill: var(--zacht); pointer-events: none; paint-order: stroke; stroke: var(--vlak); stroke-width: 3px; stroke-linejoin: round; }
 /* de strook met keuzes en de categorieen */
 .tw-strook { flex: 0 0 66px; display: flex; overflow-x: auto; overflow-y: hidden; gap: 2px; padding: 4px; border-top: 1px solid var(--lijn); background: var(--wv-paneel); scrollbar-width: none; }
 .tw-strook::-webkit-scrollbar { display: none; }
@@ -1167,3 +1167,130 @@ body.tw-bouw .naast-los { height: calc(100vh - 56px); height: calc(100dvh - 56px
 .dialoog .knoppen .links { margin-right: auto; }
 .archief-vak { margin-top: 18px; }
 .archief-vak summary { cursor: pointer; padding: 6px 0; }
+
+/* ---------- 1.2.3 (wens 83): de zijbalk links; de balk bovenin rustig ---------- */
+:root { --zb-w: 232px; --zb-smal: 64px; }
+.zijbalk, .zb-achter { display: none; }
+.strook { display: none; }
+body.met-zijbalk #app { padding-left: var(--zb-w); }
+body.met-zijbalk .zijbalk, body.tw-bouw .zijbalk { display: flex; flex-direction: column; position: fixed; left: 0; top: 0; bottom: 0; width: var(--zb-w); z-index: 40; background: var(--kop-bg); border-right: 1px solid var(--lijn); overflow-y: auto; overflow-x: hidden; }
+.zb-kop { display: flex; align-items: center; gap: 8px; padding: 12px 10px 12px 14px; border-bottom: 1px solid var(--lijn); min-height: 60px; }
+.zb-kop .merk { gap: 10px; flex: 1; min-width: 0; }
+.zb-kop .merk .logo { width: 34px; height: 34px; }
+.zb-kop .merk-naam { border: 0; padding: 0; font-size: 17px; line-height: 1.2; }
+.zb-inklap, .zb-knop { flex: none; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--lijn); background: var(--vlak); color: var(--tekst); cursor: pointer; border-radius: 8px; }
+.zb-inklap { width: 32px; height: 32px; color: var(--zacht); }
+.zb-knop { width: 40px; height: 40px; }
+.zb-inklap:hover, .zb-knop:hover { border-color: var(--goud); color: var(--tekst); }
+.zb-inklap .tw-ico, .zb-knop .tw-ico, .zb-item .tw-ico { width: 20px; height: 20px; flex: none; }
+.zb-nav { display: flex; flex-direction: column; gap: 2px; padding: 12px 10px; flex: 1 0 auto; }
+.zijbalk .zb-item { display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: var(--tekst); text-decoration: none; font-family: var(--letter-kop); font-size: 15px; font-weight: 500; cursor: pointer; width: 100%; text-align: left; white-space: nowrap; box-sizing: border-box; }
+.zijbalk .zb-item:hover { background: var(--vlak2); }
+.zijbalk .zb-item.actief { background: var(--vlak2); font-weight: 600; box-shadow: inset 3px 0 0 var(--goud); }
+.zijbalk .zb-item.actief .tw-ico { color: var(--goud-diep); }
+.zb-groep { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--lijn); }
+.zb-project { padding: 0 12px 8px; font-size: 13px; color: var(--zacht); display: flex; flex-direction: column; min-width: 0; }
+.zb-project b { color: var(--tekst); font-size: 14px; }
+.zb-project .zb-tekst { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.zijbalk .zb-tabs { display: flex; flex-direction: column; gap: 2px; overflow: visible; }
+.zijbalk .proj-tab { border-bottom: 0; }
+.zijbalk .proj-tab .nr { order: 3; margin-left: auto; width: 20px; height: 20px; font-size: 11px; color: var(--zacht); }
+.zijbalk .proj-tab.actief .nr { color: var(--op-goud, #fff); }
+.zb-onder { padding: 10px; border-top: 1px solid var(--lijn); display: flex; flex-direction: column; gap: 6px; }
+.zb-onder .thema-knop { align-self: flex-start; margin: 2px 0 0 8px; }
+.zb-versie { padding: 2px 12px 4px; }
+/* de balk bovenin */
+.kop .kop-binnen { max-width: none; height: 60px; gap: 14px; padding: 0 20px; }
+.kop .kop-titel { display: block; flex: 1; min-width: 0; }
+.kop-sub { font-weight: 400; font-size: 14px; }
+.kop-midden { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; }
+.kop-midden .proj-kop { flex: 1; min-width: 0; margin: 0; padding: 0; border: 0; display: flex; align-items: center; gap: 14px; flex-wrap: nowrap; }
+.kop-midden .proj-naam { display: flex; align-items: center; gap: 12px; min-width: 0; flex-wrap: nowrap; }
+.kop-midden .proj-naam h1 { font-size: 17px; margin: 0; min-width: 0; display: flex; align-items: center; gap: 8px; white-space: nowrap; flex-wrap: nowrap; }
+.kop-midden .proj-naam h1 .fase { flex: none; }
+.kop-midden .proj-naam .proj-titel { flex: 0 1 auto; }
+@media (min-width: 761px) {
+  body.met-zijbalk .tek-vak { height: calc(100vh - 64px); }
+  body.met-zijbalk .tek-vak.met-proef { height: calc(100vh - 92px); }
+  body.met-zijbalk .tek-vak.kantoor-tek { height: calc(100vh - 64px); }
+  body.met-zijbalk .naast-los { height: calc(100vh - 64px); }
+}
+.kop-midden .proj-titel { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kop-midden .proj-naam .telling { flex: none; white-space: nowrap; }
+.kop-midden .proj-delen { display: none; }
+.kop-midden .terug-vast { flex: none; white-space: nowrap; }
+.kop-midden .terug-vast.leeg { display: none; }
+.kop .syncbalk { position: static; top: auto; padding: 0; background: none; border: 0; font-size: 13px; gap: 8px; color: var(--zacht); flex: none; }
+.kop .syncbalk.botsing { background: none; color: var(--rood); }
+.kop .syncbalk .tekst { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1180px) { .kop .syncbalk .tekst { display: none; } }
+/* pc: in te vouwen tot een smalle strook met pictogrammen */
+@media (min-width: 761px) {
+  body.met-zijbalk.zb-in #app { padding-left: var(--zb-smal); }
+  body.met-zijbalk.zb-in .zijbalk { width: var(--zb-smal); }
+  body.met-zijbalk.zb-in .zijbalk .zb-tekst, body.met-zijbalk.zb-in .zijbalk .merk-naam, body.met-zijbalk.zb-in .zijbalk .zb-versie,
+  body.met-zijbalk.zb-in .zijbalk .nr, body.met-zijbalk.zb-in .zijbalk .thema-knop .tekst, body.met-zijbalk.zb-in .zb-project { display: none; }
+  body.met-zijbalk.zb-in .zb-kop { flex-direction: column; padding: 12px 6px; gap: 10px; }
+  body.met-zijbalk.zb-in .zb-kop .merk { flex: none; }
+  body.met-zijbalk.zb-in .zijbalk .zb-item { justify-content: center; padding: 0; gap: 0; }
+  body.met-zijbalk.zb-in .zb-onder .thema-knop { align-self: center; margin: 2px 0; padding: 0 9px; }
+  body.met-zijbalk.zb-in .zb-groep { margin-top: 8px; padding-top: 8px; }
+}
+/* smal scherm en de bouw: een lade over het scherm, standaard dicht; een tik ernaast sluit hem */
+@media (max-width: 760px) {
+  body.met-zijbalk #app { padding-left: 0; }
+  body.met-zijbalk .zijbalk { width: min(290px, 86vw); transform: translateX(-105%); transition: transform .18s ease-out; box-shadow: var(--schaduw); z-index: 120; }
+  body.met-zijbalk.zb-open .zijbalk { transform: none; }
+  body.met-zijbalk.zb-open .zb-achter { display: block; position: fixed; inset: 0; background: var(--overlay); z-index: 119; }
+  .kop .kop-binnen { height: 56px; padding: 0 10px; gap: 8px; }
+  .kop-midden { gap: 8px; }
+  .kop-midden .proj-naam h1 { font-size: 15px; }
+  .kop-midden .proj-naam .telling, .kop-midden .proj-naam .fase, .kop .syncbalk .knop { display: none; }
+  .kop-midden .terug-vast { font-size: 0; padding: 0 12px; }
+  .kop-midden .terug-vast::before { content: '‹'; font-size: 20px; }
+}
+body.tw-bouw .zijbalk { width: min(290px, 86vw); transform: translateX(-105%); transition: transform .18s ease-out; box-shadow: var(--schaduw); z-index: 120; }
+body.tw-bouw.zb-open .zijbalk { transform: none; }
+body.tw-bouw.zb-open .zb-achter { display: block; position: fixed; inset: 0; background: var(--overlay); z-index: 119; }
+body.tw-bouw .zijbalk .zb-item { min-height: 48px; font-size: 16px; }
+/* de bouw op de pc (plan punt 6): dezelfde schermen in een kolom in het midden */
+@media (min-width: 761px) {
+  body.tw-bouw:not(.tw-blad) #app { max-width: 520px; margin: 0 auto; min-height: 100vh; background: var(--bg); border-left: 1px solid var(--lijn); border-right: 1px solid var(--lijn); }
+  body.tw-bouw .bouw-scherm .proj-tabs { left: 50%; right: auto; width: 520px; transform: translateX(-50%); }
+  body.tw-bouw:not(.tw-blad) #meldingen { width: 480px; }
+}
+
+/* 1.2.3 (wens 82): de plattegrond op de kaart (punten K1, K2) en Meekijken op de bouw: het 3D vanaf je eigen plek */
+.kaart-regel { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; margin: 6px 0; }
+.kaart-regel.let-op { color: var(--fout, #b3261e); }
+.mee-start { margin: 0; flex: none; min-height: 44px; }
+.mee-scherm { display: flex; flex-direction: column; gap: 6px; }
+.mee-balk { display: flex; flex-direction: column; gap: 6px; }
+.mee-knoppen { display: flex; flex-wrap: wrap; gap: 6px; }
+.mee-knoppen .knop { min-height: 40px; }
+.mee-uitleg p, .mee-richten p, .mee-hier p { margin: 0 0 4px; }
+.mee-uitleg { padding: 6px 10px; border-radius: 8px; background: var(--vlak, rgba(0,0,0,.04)); }
+.mee-hier { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.mee-kaartje { border: 1px solid rgba(0,0,0,.2); border-radius: 8px; max-width: 100%; touch-action: manipulation; cursor: crosshair; }
+.d3-doek.bouw-3d.mee { position: relative; }
+.d3-doek.bouw-3d.mee canvas { position: relative; z-index: 1; }
+.mee-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 0; }
+.mee-kruis { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; z-index: 2; pointer-events: none; }
+.mee-kruis::before, .mee-kruis::after { content: ''; position: absolute; background: #d4a017; box-shadow: 0 0 0 1px rgba(0,0,0,.35); }
+.mee-kruis::before { left: 21px; top: 0; width: 2px; height: 44px; }
+.mee-kruis::after { top: 21px; left: 0; height: 2px; width: 44px; }
+body.tw-bouw .mee-scherm { height: calc(100vh - 52px - 58px - 68px); min-height: 360px; }   /* het 3D vult de rest: met een uitleg of het plattegrondje scrolt er niets */
+body.tw-bouw .mee-scherm .d3-doek.bouw-3d { height: auto; flex: 1 1 0; min-height: 160px; overflow: hidden; }
+
+/* 1.2.3 (T4, T5): de bouw: de tabs vast onderin, ook in een gevel en in Alle gevels; op de pc de gevel zoals op de telefoon (tekening boven, lijst eronder) */
+body.met-tabvast #app { padding-bottom: 64px; }
+body.tw-bouw.met-tabvast .naast-los { height: calc(100vh - 56px - 62px); height: calc(100dvh - 56px - 62px); }
+@media (min-width: 761px) {
+  body.tw-bouw:not(.tw-blad) .tek-vak, body.tw-bouw:not(.tw-blad) .tek-vak.met-proef { height: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: 62vh auto; }
+  body.tw-bouw:not(.tw-blad) .tek-paneel { border-left: 0; border-top: 1px solid var(--lijn); overflow: visible; }
+}
+/* 1.2.3 (T10): de uitleg in 3D maken verdwijnt na een paar seconden of zodra je in het vlak komt */
+.tek-hint { transition: opacity .4s; }
+.tek-hint.weg { opacity: 0; }
+/* 1.2.3 (T15): vervalt in de balk van het werkvlak */
+.tw-naam .tw-vv { color: var(--wv-let, #8a5a00); font-weight: 700; }
