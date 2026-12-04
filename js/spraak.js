@@ -731,6 +731,7 @@
     var over = {}; (nrs || []).forEach(function (n) { over[n] = true; });
     var o = { id: nieuwOpnameId(), tijd: new Date().toISOString(), tekst: String(tekst || '').substring(0, MAX_TEKST), zijde: extra && extra.zijde === 'binnen' ? 'binnen' : 'buiten',
       regels: (regels || []).slice(0, MAX_REGELS).map(function (r) { return { nr: r.nr, soort: r.soort, veld: r.veld || '', label: r.label || '', mm: r.waarde_mm === null ? null : r.waarde_mm, vak: r.vak === null || r.vak === undefined ? null : r.vak, vulling: r.vulling || '', draai: r.draai || '', richting: r.richting || '', bron: r.bron || '', zeker: !!r.zeker, reden: r.reden || '', over: !!over[r.nr] }; }) };
+    if (extra && extra.uit) o.regels.forEach(function (g) { var u = extra.uit[g.nr]; if (u && UIT_TEKST[u.uit]) { g.uit = u.uit; if (u.gehoord > 0) g.gehoord = Math.round(u.gehoord); } });   // 1.2.5 (wens 78)
     if (extra && extra.rol) o.rol = String(extra.rol).substring(0, 10);
     if (extra && extra.pc) o.pc = String(extra.pc).substring(0, 60);
     return o;
@@ -760,6 +761,9 @@
           mm: isFinite(Number(g.mm)) && g.mm !== null && g.mm !== '' ? Math.round(Number(g.mm)) : null, vak: isFinite(Number(g.vak)) && g.vak !== null && g.vak !== '' ? Number(g.vak) : null,
           vulling: tekst(g.vulling, 60), draai: g.draai === 'links' || g.draai === 'rechts' ? g.draai : '', richting: g.richting === 'binnen' || g.richting === 'buiten' ? g.richting : '',
           bron: tekst(g.bron, 400), zeker: !!g.zeker, reden: tekst(g.reden, 400), over: !!g.over });
+        var y2 = y.regels[y.regels.length - 1];   // 1.2.5 (wens 78): wat ermee gedaan is (vrij veld, alleen als het er is)
+        if (typeof g.uit === 'string' && UIT_TEKST.hasOwnProperty(g.uit)) y2.uit = g.uit;
+        if (isFinite(Number(g.gehoord)) && Number(g.gehoord) > 0) y2.gehoord = Math.round(Number(g.gehoord));
       });
       r[id] = y;
     });
@@ -965,9 +969,19 @@
     /** Een stuk gehoorde tekst erbij: definitief = vast in de tekst, anders het lopende tussenresultaat (vervangt het vorige). */
     r.voeg = function (t, definitief) {
       t = String(t || '').trim();
-      if (definitief) { if (t) r.tekst = (r.tekst ? r.tekst + ' ' : '') + t; r.tussen = ''; } else r.tussen = t;
+      if (definitief) { t = zonderHerhaling(r.tekst, t); if (t) r.tekst = (r.tekst ? r.tekst + ' ' : '') + t; r.tussen = ''; } else r.tussen = t;
       return r.ververs();
     };
+    /** 1.2.5: sommige toestellen geven na een herstart (stilte) het laatste stuk nog een keer, of de hele tekst opnieuw: wat al vaststaat niet dubbel. */
+    function zonderHerhaling(oud, t) {
+      function nm(x) { return plat(x).replace(/[.,;:!?]+$/, ''); }
+      var a = String(oud).split(/\s+/).filter(Boolean).map(nm), w = String(t).split(/\s+/).filter(Boolean), b = w.map(nm);
+      if (!a.length || !b.length) return t;
+      if (b.length >= 3 && b.length <= a.length && a.slice(a.length - b.length).join(' ') === b.join(' ')) return '';   // precies het laatste stuk nog een keer
+      if (b.length > a.length && b.slice(0, a.length).join(' ') === a.join(' ')) return w.slice(a.length).join(' ');   // de hele tekst opnieuw, met iets erbij
+      for (var n = Math.min(a.length, b.length - 1); n >= 3; n--) if (a.slice(a.length - n).join(' ') === b.slice(0, n).join(' ')) return w.slice(n).join(' ');   // het begin overlapt het eind
+      return t;
+    }
     function oud(veld) { var k = f(opties.kozijn); return k ? M.heel(waardeVan(k, veld)) || null : null; }
     /** De voorstellen per veld (een maat met een veld in het blad; posities van een TS/TO en vullingen niet: die staan in regels()). */
     r.voorstellen = function () {
@@ -1007,13 +1021,39 @@
         return c;
       });
     };
+    /** 1.2.5 (wens 78): per regel (nr) wat ermee gedaan is, voor de opname: { uit, gehoord } (gehoord = de ingesproken maat als die is aangepast). */
+    r.uitkomst = function () {
+      var vs = {}, res = {};
+      r.voorstellen().forEach(function (x) { vs[x.veld] = x; });
+      r.regels.forEach(function (g) {
+        var u, gh = null;
+        if (/later opnieuw ingesproken/.test(g.reden || '')) u = 'vervangen';
+        else if (/gewist met/.test(g.reden || '')) u = 'gewist';
+        else if (g.soort === 'maat' && g.veld && g.veld.indexOf('positie:') !== 0 && g.waarde_mm > 0) {
+          var x = vs[g.veld];
+          if (r.weg[g.veld]) u = 'weg';
+          else if (!x || x.nr !== g.nr) u = g.aan ? 'vervangen' : 'twijfel';   // een kaal getal dat het niet haalde: twijfel
+          else if (x.twijfel) u = 'twijfel';
+          else if (x.keuze === 'oud') u = 'oud';
+          else if (x.mm === x.oud) u = 'zelfde';
+          else if (x.eigen && x.mm !== g.waarde_mm) { u = 'aangepast'; gh = g.waarde_mm; }
+          else u = 'over';
+        } else u = g.aan ? 'over' : 'niet';
+        res[g.nr] = { uit: u, gehoord: gh };
+      });
+      return res;
+    };
     r.leeg = function () { return !r.alles(); };
     return r;
   }
+  /** 1.2.5 (wens 78): wat er met een ingesproken regel gedaan is, in woorden. */
+  var UIT_TEKST = { over: 'overgenomen', aangepast: 'aangepast', weg: 'weggehaald', vervangen: 'later opnieuw ingesproken', twijfel: 'twijfel, niet overgenomen',
+    oud: 'de maat die er al stond gehouden', zelfde: 'stond er al zo', gewist: 'gewist', niet: 'niet overgenomen' };
+  function uitTekst(g) { return g && g.uit && UIT_TEKST[g.uit] ? UIT_TEKST[g.uit] + (g.uit === 'aangepast' && g.gehoord ? ' (gehoord ' + getal(g.gehoord) + ')' : '') : g && g.over ? 'overgenomen' : 'niet overgenomen'; }
   window.Spraak = {
     VERSIE: VERSIE, VELD: VELD, UITLEG: UITLEG, VOORBEELDEN: VOORBEELDEN, GRENS_AFWIJKING: GRENS_AFWIJKING,
     plat: plat, telwoord: telwoord, ontleed: ontleed, wijzigingen: wijzigingen, overnemen: overnemen, pasToe: pasToe,
     opname: opname, samenvoegen: samenvoegen, controleer: controleer, lijst: lijst,
-    kanHerkennen: function (venster) { return !!herkenningKlasse(venster); }, herkenner: herkenner, paneel: paneel, regelTekst: regelTekst, live: live
+    kanHerkennen: function (venster) { return !!herkenningKlasse(venster); }, herkenner: herkenner, paneel: paneel, regelTekst: regelTekst, live: live, uitTekst: uitTekst, UIT_TEKST: UIT_TEKST
   };
 })();

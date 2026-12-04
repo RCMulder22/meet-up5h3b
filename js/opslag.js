@@ -11,7 +11,7 @@
 'use strict';
 (function () {
   var M = window.Maten, V = window.Vorm, O = window.Opmeting, K = window.Koppel, F = window.Fase, OP = window.Opname;
-  var VERSIE = '1.2.4a', FORMAAT = 1;
+  var VERSIE = '1.2.5', FORMAAT = 1;
   var KAN = 'KAN', BOUW = 'BOUW';
   var RE_ID = /^[A-Za-z0-9_\-]{6,64}$/;
   var RE_WERK = /^[A-Za-z0-9][A-Za-z0-9\-_.\/ ]{0,29}$/;
@@ -1327,10 +1327,11 @@
       var inhoud = { soort: 'inmeten-project', formaat: FORMAAT, versie: VERSIE, gemaakt: nuIso(), van: { toestel: L.toestel.id, naam: wie(), rol: rol || '' },
         compleet: compleet(), zijdeRegel: M.zijdeRegel(), afwijkingMm: afwijkingMm(), project: doc, bestanden: bestanden, ontbreekt: missen };
       var tekst = JSON.stringify(inhoud);
-      p.gedeeld = { t: nuIso() };
-      return bewaar(p).then(function () { return { naam: bestandsnaam(p), blob: new Blob([tekst], { type: 'application/json' }), grootte: tekst.length, missen: missen.length }; });
+      return { naam: bestandsnaam(p), blob: new Blob([tekst], { type: 'application/json' }), grootte: tekst.length, missen: missen.length };
     });
   }
+  /** 1.2.5 (V10): pas gedeeld als het bestand echt bewaard of gedeeld is (niet al bij het maken). */
+  function gedeeld(pid) { var p = moetProject(pid); p.gedeeld = { t: nuIso() }; return bewaar(p); }
 
   function velden(reg, lijst) { var r = {}; lijst.forEach(function (k) { r[k] = reg[k]; }); return JSON.stringify(r); }
   /** Een register van hier (a) tegen dat uit het bestand (b): 'neem', 'hou', 'gelijk', 'samen' (zelfde waarde, geschiedenis samen) of 'botsing'. */
@@ -1741,7 +1742,7 @@
 
   window.Lokaal = {
     VERSIE: VERSIE, KAN: KAN, BOUW: BOUW, DB: DB, L: L,
-    start: start, api: api, blob: blob, bewaarBlob: bewaarBlob, csv: csv, exporteer: exporteer, importeer: importeer, kiesBotsing: kiesBotsing, exportOpmeting: exportOpmeting,
+    start: start, api: api, blob: blob, bewaarBlob: bewaarBlob, csv: csv, exporteer: exporteer, gedeeld: gedeeld, importeer: importeer, kiesBotsing: kiesBotsing, exportOpmeting: exportOpmeting,
     wisAlles: wisAlles, projectVanToestel: projectVanToestel, toestelNaam: toestelNaam, opslagGebruik: opslagGebruik,
     zetRol: function (r) { L.rol = r === BOUW ? BOUW : KAN; },
     vergelijk: vergelijk,

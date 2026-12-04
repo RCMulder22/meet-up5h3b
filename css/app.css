@@ -1209,6 +1209,14 @@ body.met-zijbalk .zijbalk, body.tw-bouw .zijbalk { display: flex; flex-direction
 .kop-midden .proj-naam h1 { font-size: 17px; margin: 0; min-width: 0; display: flex; align-items: center; gap: 8px; white-space: nowrap; flex-wrap: nowrap; }
 .kop-midden .proj-naam h1 .fase { flex: none; }
 .kop-midden .proj-naam .proj-titel { flex: 0 1 auto; }
+/* 1.2.5 (V9): weinig ruimte (dwars, met Terug naar ...): de naam en de fase worden afgekapt, de tellers blijven ernaast op een regel (niet meer over elkaar) */
+.kop-midden .proj-naam { overflow: hidden; }
+.kop-midden .proj-naam h1 { overflow: hidden; }
+.kop-midden .telling { flex: none; flex-wrap: nowrap; }
+@media (max-width: 1100px) {
+  .kop-midden .terug-lang { display: none; }
+  .kop-midden:has(.terug-vast:not(.leeg)) .proj-naam h1 .fase { display: none; }
+}
 @media (min-width: 761px) {
   body.met-zijbalk .tek-vak { height: calc(100vh - 64px); }
   body.met-zijbalk .tek-vak.met-proef { height: calc(100vh - 92px); }
@@ -1234,7 +1242,10 @@ body.met-zijbalk .zijbalk, body.tw-bouw .zijbalk { display: flex; flex-direction
   body.met-zijbalk.zb-in .zb-kop .merk { flex: none; }
   body.met-zijbalk.zb-in .zijbalk .zb-item { justify-content: center; padding: 0; gap: 0; }
   body.met-zijbalk.zb-in .zb-onder .thema-knop { align-self: center; margin: 2px 0; padding: 0 9px; }
-  body.met-zijbalk.zb-in .zb-groep { margin-top: 8px; padding-top: 22px; }   /* 1.2.4: de tabs ingevouwen op dezelfde hoogte als uitgevouwen (wens 62) */
+  body.met-zijbalk.zb-in .zb-groep { margin-top: 8px; padding-top: 8px; }
+  /* 1.2.4/1.2.5: de tabs ingevouwen op dezelfde hoogte als uitgevouwen (wens 62): het werknummer klein in de plaats van het project */
+  body.met-zijbalk.zb-in .zb-groep .zb-project { display: block; height: 55.1px; box-sizing: border-box; padding: 6px 2px 0; text-align: center; overflow: hidden; }
+  body.met-zijbalk.zb-in .zb-groep .zb-project b { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
 }
 /* smal scherm en de bouw: een lade over het scherm, standaard dicht; een tik ernaast sluit hem */
 @media (max-width: 760px) {
@@ -1312,3 +1323,41 @@ body.tw-bouw.met-tabvast .naast-los { height: calc(100vh - 56px - 62px); height:
 .mee-mini-vak { position: absolute; right: 8px; bottom: 8px; z-index: 3; }
 .mee-mini { display: block; border: 1px solid rgba(0,0,0,.25); border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.18); cursor: pointer; opacity: .95; }
 @media not all and (orientation: landscape) and (max-height: 500px) { .tw-werkvlak.met-vel.vel-hout .tw-schets { bottom: 44%; } }
+
+/* 1.2.5 (wens 74, 74b): live inspreken in het werkvlak. De microfoon groen zolang hij luistert; de strook op de plek van Vanuit buiten / Binnen sponning. */
+.tw-ic.mic-aan { background: #1d7a3a; color: #ffffff; border-radius: 50%; animation: mic-puls 1.6s ease-in-out infinite; }
+@keyframes mic-puls { 0%, 100% { box-shadow: 0 0 0 0 rgba(29, 122, 58, .45); } 50% { box-shadow: 0 0 0 7px rgba(29, 122, 58, 0); } }
+@media (prefers-reduced-motion: reduce) { .tw-ic.mic-aan { animation: none; } }
+.tw-lb.tw-spraak { align-items: center; gap: 6px; }
+.tw-spraak.luistert { height: 36px; padding: 0 10px; border-radius: 18px; background: var(--wv-paneel); border: 1.5px solid #1d7a3a; }
+.tw-spr-stip { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #1d7a3a; animation: mic-puls 1.6s ease-in-out infinite; }
+.tw-spr-tekst { flex: 1 1 auto; min-width: 0; font-size: 13px; font-weight: 600; color: var(--tekst); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tw-spraak.typen { flex-wrap: wrap; overflow: visible; }
+.tw-spraak .tw-spr-in { flex: 1 1 100%; min-width: 0; height: 40px; border-radius: 10px; border: 1.5px solid #1d6fd6; background: var(--vlak); color: var(--tekst); font: 600 14px var(--letter); padding: 0 10px; }
+.tw-lb .tw-spr-op { background: #1d7a3a; border-color: #1d7a3a; color: #ffffff; }
+.tw-lb .tw-spr-weg { background: var(--vlak2); }
+/* de voorstellen in de maatvakjes: kleur A nieuw (blauw), kleur B er stond al een andere maat (groenblauw), gestippeld = twijfel; de tekst altijd zwart (wens 70) */
+.mvak.spr .mvak-r { stroke-width: 2.2; }
+.mvak.spr-a .mvak-r { fill: #d6eaff; stroke: #1d6fd6; }
+.mvak.spr-b .mvak-r { fill: #c6efe9; stroke: #00796b; }
+.mvak.spr-oud .mvak-r { fill: #ececec; stroke: #6b6b6b; }
+.mvak.spr .mvak-t { fill: #000000; }
+.mvak.spr-tw .mvak-r { stroke-dasharray: 4 3; }
+.mvak .spr-was { fill: #00574d; paint-order: stroke; stroke: #ffffff; stroke-width: 3px; }
+[data-thema="donker"] .mvak .spr-was { fill: #8fe3d8; stroke: #111111; }
+.mvak.spr { cursor: pointer; }
+.spr-keuze { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
+.spr-keuze-rij { display: flex; gap: 10px; align-items: center; font-size: 15px; }
+.spr-keuze-rij input { width: 22px; height: 22px; flex: none; }
+.spr-b-tekst { color: #00695c; font-weight: 600; }
+[data-thema="donker"] .spr-b-tekst { color: #8fe3d8; }
+/* wens 78: per maat wat ermee gedaan is */
+.ingesproken .spr-bev { margin: 4px 0 8px 0; padding-left: 18px; }
+.ingesproken .spr-bev li { margin: 1px 0; }
+.ingesproken .spr-over b, .ingesproken .spr-aangepast b { color: var(--wv-ok); }
+.ingesproken .spr-weg b, .ingesproken .spr-oud b, .ingesproken .spr-twijfel b, .ingesproken .spr-niet b { color: var(--wv-let); }
+/* 1.2.5 (U11): de lade dicht = geen schaduw langs de linkerrand */
+body.tw-bouw:not(.zb-open) .zijbalk { box-shadow: none; }
+@media (max-width: 760px) { body.met-zijbalk:not(.zb-open) .zijbalk { box-shadow: none; } }
+/* 1.2.5 (U13): op de pc een knop voor de zijbalk (die in de balk bovenin) */
+@media (min-width: 761px) { body.met-zijbalk:not(.tw-bouw) .zb-kop [data-knop=zijbalk-inklap] { display: none; } }
