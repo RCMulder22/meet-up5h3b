@@ -3,7 +3,7 @@
    Bij een nieuwe versie: CACHE ophogen. 1.2: altijd navragen bij de server (cache 'no-cache'), ook als de browser zelf nog een kopie heeft,
    zodat een telefoon met een oude versie de nieuwe meteen krijgt; de app herlaadt een keer als de nieuwe service worker het overneemt (app.js). */
 'use strict';
-var CACHE = 'inmeten-1.2.5';   // 1.2.5
+var CACHE = 'inmeten-1.2.6';   // 1.2.6
 var SCHIL = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/maten.js', 'js/vorm.js', 'js/spraak.js', 'js/koppel.js', 'js/opmeting.js', 'js/fase.js', 'js/opname.js', 'js/dxf.js', 'js/geo.js', 'js/opslag.js', 'js/voorbeeld.js', 'js/app.js',
   'img/favicon.png', 'img/icoon-192.png', 'img/icoon-512.png', 'img/icoon-maskable-512.png', 'img/apple-touch-icon.png'];
 self.addEventListener('install', function (e) {
@@ -16,10 +16,15 @@ self.addEventListener('fetch', function (e) {
   var u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;
   var schil = e.request.mode === 'navigate' ? 'index.html' : null;   // elk adres van de app (ook ?voorbeeld) is dezelfde pagina
-  e.respondWith(fetch(u.href, { cache: 'no-cache', credentials: 'same-origin' }).then(function (r) {
+  e.respondWith(fetch(u.href, { cache: 'no-cache', credentials: 'same-origin', redirect: schil ? 'manual' : 'follow' }).then(function (r) {
     if (r.ok) { var k = r.clone(); caches.open(CACHE).then(function (c) { c.put(schil || e.request, k); }); }
     return r;
   }).catch(function () {
-    return caches.match(schil || e.request, { ignoreSearch: true }).then(function (r) { return r || caches.match('index.html'); });
+    return caches.match(schil || e.request, { ignoreSearch: true }).then(function (r) { return r || caches.match('index.html'); }).then(schoon);
   }));
 });
+// 1.2.6: een bewaarde pagina die via een doorverwijzing binnenkwam (de host stuurt /index.html door naar /)
+// weigert de browser voor een pagina; zonder netwerk dan eerst een schone kopie maken, anders start de app offline niet.
+function schoon(r) {
+  return r && r.redirected ? r.blob().then(function (b) { return new Response(b, { status: r.status, statusText: r.statusText, headers: r.headers }); }) : r;
+}

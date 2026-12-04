@@ -513,6 +513,9 @@ pre.meldingen { white-space: pre-wrap; background: var(--vlak2); padding: 10px; 
 .kz-tek.stretch { touch-action: none; cursor: grab; }
 .kz-tek .snaplijn { stroke: #1f5fa8; stroke-width: 1; stroke-dasharray: 5 4; }
 .kz-tek .stretch-vorm { fill: rgba(191, 155, 95, .14); stroke: var(--goud); stroke-width: 2.4; stroke-dasharray: 7 4; }
+/* 1.2.6 (wens 89): de grepen van Stretch geheel: een rondje op elke rechte rand, een vierkantje op elke hoek */
+.kz-tek .stretch-greep { fill: var(--vlak, #ffffff); stroke: var(--goud-diep); stroke-width: 2; }
+.kz-tek .stretch-greep.hoek { fill: var(--goud); }
 .kz-tek .stretch-lijn { stroke: var(--goud); stroke-width: 6; stroke-linecap: round; }
 /* 0.5 wens 20: kruismaat */
 .kz-tek .kz-kruis.klikbaar { cursor: pointer; }
@@ -575,6 +578,9 @@ h1 .fase { margin-left: 6px; font-size: 14px; }
 .rapport-fotos img { width: 100%; height: 140px; object-fit: contain; border: 1px solid var(--lijn); background: var(--vlak2); }
 .rapport-fotos figcaption { font-size: 12px; color: var(--zacht); }
 .rapport-blad.met-afw { border-left: 3px solid #e07b00; }
+/* 1.2.6 (T9): de tekening in het blad (opname, rapport) nooit breder dan het scherm: dan iets kleiner */
+.rapport-blad .naast figure { min-width: 0; max-width: 100%; }
+.rapport-blad svg.kz-tek { max-width: 100%; height: auto; }
 @media (max-width: 760px) {
   .rapport-deel { padding: 10px; }
   .rapport-kop th { padding-right: 8px; }
@@ -939,8 +945,22 @@ body.tw-blad .knop { min-height: 44px; }
 .tw-lb .tw-zijde.binnen { background: var(--tekst); color: var(--bg); border-color: var(--tekst); }
 .tw-lb .tw-set.bi { color: var(--maat-bi); border-color: var(--maat-bi); }
 .tw-lb .tw-set.bu { color: var(--maat-bu); border-color: var(--maat-bu); }
+/* 1.2.6 (wens 90): de derde knop Kruismaat; aan = gevuld in de kleur van de sponning */
+.tw-lb .tw-kruisk { flex: 0 0 auto; }
+.tw-lb .tw-kruisk.aan.bi { background: var(--maat-bi); border-color: var(--maat-bi); color: #ffffff; }
+.tw-lb .tw-kruisk.aan.bu { background: var(--maat-bu); border-color: var(--maat-bu); color: #ffffff; }
+@media (max-width: 420px) { .tw-lb { gap: 4px; } .tw-lb button { padding: 0 8px; font-size: 12px; } }
 .tw-lijst { top: 4px; right: 4px; background: var(--vlak2); border: 1px solid var(--lijn); }
 .tw-zoom { bottom: 26px; right: 4px; background: var(--vlak2); border: 1px solid var(--lijn); }
+/* 1.2.6 (wens 85): de vakmaatvoering: lang drukken op een vak (vult zich), het vinkje terug, de schets van het vak */
+.tw-vakklaar { bottom: 26px; right: 4px; width: 52px; height: 52px; flex-basis: 52px; border-radius: 50%; background: #1d7a3a; color: #ffffff; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+.tw-vakklaar .tw-ico { width: 28px; height: 28px; }
+.tw-schets svg.lang-druk { touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.tw-vakdruk { fill: var(--goud); fill-opacity: 0; stroke: var(--goud); stroke-width: 3; animation-name: vakdruk; animation-timing-function: linear; animation-fill-mode: forwards; }
+.tw-vakdruk.klaar { fill-opacity: .45; stroke-width: 4; stroke: var(--goud-diep); }
+@keyframes vakdruk { from { fill-opacity: 0; } to { fill-opacity: .38; } }
+.tw-vakschets { display: block; -webkit-user-select: none; user-select: none; }
+.tw-vakschets .mvak.klikbaar { cursor: pointer; }
 .tw-cap { left: 10px; right: 54px; bottom: 3px; font-size: 13px; font-weight: 700; color: var(--wv-actief); pointer-events: none; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tw-cap.rust { color: var(--zacht); font-weight: 600; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .tw-stap { top: 52px; left: 50%; transform: translateX(-50%); min-height: 44px; border-radius: 22px; border: 0; background: var(--goud); color: var(--op-goud); font: 700 14px var(--letter); padding: 0 16px; white-space: nowrap; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.2); }
@@ -955,7 +975,7 @@ body.tw-blad .knop { min-height: 44px; }
 .tw-strook { flex: 0 0 66px; display: flex; overflow-x: auto; overflow-y: hidden; gap: 2px; padding: 4px; border-top: 1px solid var(--lijn); background: var(--wv-paneel); scrollbar-width: none; }
 .tw-strook::-webkit-scrollbar { display: none; }
 .tw-keuze { flex: 0 0 auto; min-width: 64px; height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: 0; background: none; border-radius: 12px; font: 700 12px var(--letter); color: var(--zacht); position: relative; padding: 0 8px; white-space: nowrap; cursor: pointer; }
-.tw-keuze.aan { color: var(--tekst); background: var(--vlak2); box-shadow: inset 0 0 0 1px var(--lijn); }
+.tw-keuze.aan { color: var(--op-goud); background: var(--goud); box-shadow: inset 0 0 0 1px var(--goud-diep); }   /* 1.2.6 (T10, V2): een commando dat aan staat (Vorm opnieuw, + TS, Vrij, Stretch ...) is een gouden knop */
 .tw-stip { position: absolute; top: 5px; right: 7px; width: 9px; height: 9px; border-radius: 5px; border: 1.5px solid var(--zacht); }
 .tw-stip.nodig { background: var(--wv-leeg-rand); border-color: var(--wv-leeg-rand); }
 .tw-stip.klaar { background: var(--wv-ok); border-color: var(--wv-ok); }
@@ -1295,7 +1315,7 @@ body.tw-bouw .mee-scherm .d3-doek.bouw-3d { height: auto; flex: 1 1 0; min-heigh
 
 /* 1.2.3 (T4, T5): de bouw: de tabs vast onderin, ook in een gevel en in Alle gevels; op de pc de gevel zoals op de telefoon (tekening boven, lijst eronder) */
 body.met-tabvast #app { padding-bottom: 64px; }
-body.tw-bouw.met-tabvast .naast-los { height: calc(100vh - 56px - 62px); height: calc(100dvh - 56px - 62px); }
+body.tw-bouw.met-tabvast .naast-los { height: calc(100vh - 56px - 62px); height: calc(100dvh - 56px - 62px); min-height: 0; }   /* 1.2.6 (T6): telefoon dwars (393 hoog): niet meer onder de tabs, Passend in beeld */
 @media (min-width: 761px) {
   body.tw-bouw:not(.tw-blad) .tek-vak, body.tw-bouw:not(.tw-blad) .tek-vak.met-proef { height: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: 62vh auto; }
   body.tw-bouw:not(.tw-blad) .tek-paneel { border-left: 0; border-top: 1px solid var(--lijn); overflow: visible; }

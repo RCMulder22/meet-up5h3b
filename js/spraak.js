@@ -801,22 +801,25 @@
             else tus += x[0].transcript;
           }
           if (opties.opTussen) opties.opTussen(tus);
+          if (e.results.length) herstart = 0;   // 1.2.6 (T2): er is iets gehoord: de teller voor het herstarten na een stilte weer op 0
         };
         rec.onerror = function (e) {
           var code = e && e.error ? e.error : 'onbekend';
           if (code === 'not-allowed' || code === 'service-not-allowed' || code === 'audio-capture' || code === 'language-not-supported') { h.aan = false; h.geweigerd = code !== 'language-not-supported'; }
           if (code === 'network') h.aan = false;
+          if (code !== 'no-speech' && code !== 'aborted') h.reden = code;   // 1.2.6 (T3): de reden bewaren (geen toestemming, geen verbinding, geen microfoon)
           var m = melding(code);
           if (m && opties.opFout) opties.opFout(code, m);
         };
         rec.onend = function () {
           if (h.aan && herstart < 30) { herstart++; try { rec.start(); return; } catch (x) { } }   // sommige toestellen stoppen na een stilte: dan weer aan
+          if (h.aan && opties.opFout) { h.reden = 'stilte'; opties.opFout('stilte', 'De microfoon is uitgegaan na een lange stilte. Tik op de microfoon om verder te gaan.'); }   // 1.2.6 (T2): niet stil uit
           h.aan = false; if (opties.opStop) opties.opStop();
         };
-        h.aan = true; herstart = 0;
+        h.aan = true; herstart = 0; h.reden = '';
         rec.start();
         return true;
-      } catch (x) { h.aan = false; if (opties.opFout) opties.opFout('start', 'De spraakherkenning start niet op dit toestel. Typ in het tekstvak.'); return false; }
+      } catch (x) { h.aan = false; h.reden = 'start'; if (opties.opFout) opties.opFout('start', 'De spraakherkenning start niet op dit toestel. Typ in het tekstvak.'); return false; }
     };
     h.stop = function () { h.aan = false; if (rec) { try { rec.stop(); } catch (x) { } } };
     return h;
@@ -1033,8 +1036,8 @@
           var x = vs[g.veld];
           if (r.weg[g.veld]) u = 'weg';
           else if (!x || x.nr !== g.nr) u = g.aan ? 'vervangen' : 'twijfel';   // een kaal getal dat het niet haalde: twijfel
+          else if (x.keuze === 'oud') u = 'oud';   // 1.2.6 (T5): Oude houden, ook bij twijfel
           else if (x.twijfel) u = 'twijfel';
-          else if (x.keuze === 'oud') u = 'oud';
           else if (x.mm === x.oud) u = 'zelfde';
           else if (x.eigen && x.mm !== g.waarde_mm) { u = 'aangepast'; gh = g.waarde_mm; }
           else u = 'over';

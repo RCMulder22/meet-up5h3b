@@ -346,8 +346,15 @@
       });
       var km = V.kruismaten(k, I).map(function (x) {
         var id = x.o.id;
-        return { id: id, vak: x.vak >= 0 ? x.vak + 1 : 'heel kozijn', werk: x.o.werk === 'buiten' ? 'buitenwerks' : 'binnenwerks',
+        var r = { id: id, vak: x.vak >= 0 ? x.vak + 1 : 'heel kozijn', werk: x.o.werk === 'buiten' ? 'buitenwerks' : 'binnenwerks',
           buiten: { d1: heel(M.waarde(k, 'o.' + id + '.d1')), d2: heel(M.waarde(k, 'o.' + id + '.d2')) }, binnen: { d1: heel(M.waarde(k, 'vb.o.' + id + '.d1')), d2: heel(M.waarde(k, 'vb.o.' + id + '.d2')) } };
+        // 1.2.6 (wens 85): de vakmaatvoering van dit vak (breedte boven/midden/onder, hoogte links/midden/rechts), alleen wat is ingevuld
+        (M.VAKMATEN || []).forEach(function (s) {
+          var b = heel(M.waarde(k, 'o.' + id + '.' + s)), bi = heel(M.waarde(k, 'vb.o.' + id + '.' + s));
+          if (b !== null) r.buiten[s] = b;
+          if (bi !== null) r.binnen[s] = bi;
+        });
+        return r;
       });
       var roosters = k.onderdelen.filter(function (o) { return o.soort === 'Ventilatierooster'; }).map(function (o) {
         var rv = V.roosterVak(o, I);   // 0.7 wens 14: het vak en de plek; zonder breedte = over de hele vakbreedte
