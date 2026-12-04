@@ -734,7 +734,10 @@
     }
     if (!ring) {
       if (Math.hypot(p[0][0] - p[n - 1][0], p[0][1] - p[n - 1][1]) > 0.25 * S) return { fout: 'De omtrek is niet rond: laat het eind bij het begin uitkomen.' };
-      ring = p.slice();
+      // 1.2.4: het eind schiet langs het begin zonder te kruisen (een staartje naast de hoek): knippen waar begin en eind het dichtst bij elkaar komen
+      var bi = 0, bj = n - 1, bd = Math.hypot(p[0][0] - p[n - 1][0], p[0][1] - p[n - 1][1]);
+      for (j = n - 1; j > n * 0.75; j--) for (i = 0; i < n * 0.25 && i < j - 2; i++) { var dd = Math.hypot(p[i][0] - p[j][0], p[i][1] - p[j][1]); if (dd < bd - 1e-9) { bd = dd; bi = i; bj = j; } }
+      ring = p.slice(bi, bj + 1);
     }
     if (ring.length < 5) return { fout: 'Teken de hele omtrek van het kozijn.' };
     K = kader(ring); S = Math.hypot(K[2] - K[0], K[3] - K[1]);
@@ -803,6 +806,10 @@
     }
     if (l.length < 3) return { fout: 'Teken de hele omtrek van het kozijn.' };
     vastklikken();
+    // 1.2.4: nooit een platte vorm (alle hoeken op een lijn, of dubbele hoeken): dan een melding
+    var opp = 0; l.forEach(function (x, k) { var q = l[(k + 1) % l.length].p; opp += x.p[0] * q[1] - q[0] * x.p[1]; });
+    var Kl = kader(l.map(function (x) { return x.p; }));
+    if (Math.abs(opp) / 2 < 0.1 * (K[2] - K[0]) * (K[3] - K[1]) || Kl[2] - Kl[0] < 0.05 * S || Kl[3] - Kl[1] < 0.05 * S) return { fout: 'De vorm is niet herkend: teken de omtrek wat groter, in een keer rond.' };
     var bo = {};
     l.forEach(function (x, k) { if (!x.b) return; var q = l[(k + 1) % l.length].p, c2 = Math.hypot(q[0] - x.p[0], q[1] - x.p[1]); bo[k] = Math.max(-c2 / 2, Math.min(c2 / 2, x.b)); });   // hooguit een rondboog
     return { hoeken: l.map(function (x) { return [x.p[0], x.p[1]]; }), bogen: bo };

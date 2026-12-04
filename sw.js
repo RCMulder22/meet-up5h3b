@@ -3,7 +3,7 @@
    Bij een nieuwe versie: CACHE ophogen. 1.2: altijd navragen bij de server (cache 'no-cache'), ook als de browser zelf nog een kopie heeft,
    zodat een telefoon met een oude versie de nieuwe meteen krijgt; de app herlaadt een keer als de nieuwe service worker het overneemt (app.js). */
 'use strict';
-var CACHE = 'inmeten-1.2.3a';   // 1.2.3a: geen echte coordinaat
+var CACHE = 'inmeten-1.2.4';   // 1.2.4
 var SCHIL = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/maten.js', 'js/vorm.js', 'js/spraak.js', 'js/koppel.js', 'js/opmeting.js', 'js/fase.js', 'js/opname.js', 'js/dxf.js', 'js/geo.js', 'js/opslag.js', 'js/voorbeeld.js', 'js/app.js',
   'img/favicon.png', 'img/icoon-192.png', 'img/icoon-512.png', 'img/icoon-maskable-512.png', 'img/apple-touch-icon.png'];
 self.addEventListener('install', function (e) {
