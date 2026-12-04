@@ -4,7 +4,7 @@
    Een botsing wordt gemeld, nooit stil overschreven. De maatregels staan in maten.js. */
 'use strict';
 (function () {
-  var VERSIE = '1.2.4';
+  var VERSIE = '1.2.4a';
   var V = window.Vorm, O = window.Opmeting, KP = window.Koppel, FA = window.Fase, OPN = window.Opname;
   var KP_KLEUR = '#3f6f8f';   // 1.2.3 (T10): geen paars meer   // 0.8: koppellijnen
   var P0_KLEUR = '#1b7a4a';   // 1.1 (wens 46): de peil-0-lijn van een gevel
@@ -5389,7 +5389,7 @@
       return l;
     }
     var L = { boven: lagen('boven'), onder: lagen('onder'), links: lagen('links'), rechts: lagen('rechts') };
-    function dikte(z) { return G + L[z].reduce(function (a, l) { return a + bandVan(z, l.rijen > 1); }, 0); }
+    function dikte(z) { if (opt.ruimte && opt.ruimte[z] >= 0) return opt.ruimte[z]; return G + L[z].reduce(function (a, l) { return a + bandVan(z, l.rijen > 1); }, 0); }   // 1.2.4a (V3): opt.ruimte = de ruimte per zijde vastgehouden
     var cw = opt.breedte, DW, DH, avail;
     function maatVoeg() {
       avail = cw - dikte('links') - dikte('rechts') - 2 * M;
@@ -5637,7 +5637,7 @@
         if (hor) maatVak(key, pos[i], mid, false, kl); else maatVak(key, mid, pos[i], true, kl);
       });
     }
-    e._kz = { X0: ox, Y0: oy, DW: DW, DH: DH, RN: RN, poly: poly, gx: m.gx, gy: m.gy, segs: segs, vakken: vakL, nep: nep, aanz: aanz, k: k, pk: [0, pkTop, 1, 1] };   // voor vrij tekenen (wens 12), Stretch (15), kruismaat (20)
+    e._kz = { ruimte: { boven: dikte('boven'), onder: dikte('onder'), links: dikte('links'), rechts: dikte('rechts') }, X0: ox, Y0: oy, DW: DW, DH: DH, RN: RN, poly: poly, gx: m.gx, gy: m.gy, segs: segs, vakken: vakL, nep: nep, aanz: aanz, k: k, pk: [0, pkTop, 1, 1] };   // voor vrij tekenen (wens 12), Stretch (15), kruismaat (20)
     ZIJDEN.forEach(function (z) {
       var start = G;
       L[z].forEach(function (l) { if (!opt.maatRuimte) maatLaag(z, l, start); start += bandVan(z, l.rijen > 1); });
@@ -6685,6 +6685,10 @@
     if (W < 40 || H < 40) return null;
     var a = {}, x; for (x in o) if (o.hasOwnProperty(x)) a[x] = o[x];
     a.altijd = true; a.werkvlak = true;
+    // 1.2.4a (V3): in Vorm en Extra's (geen maten in beeld) de ruimte rond het kozijn vasthouden zolang je in die tab blijft: een TS/TD erbij maakt het kozijn niet kleiner
+    var rKey = o.maatRuimte && S.tw ? [kid, S.tw.tab, zijde, W, H].join('|') : null;
+    if (!rKey && S.tw) S.tw.ruimte = null;
+    if (rKey && S.tw.ruimte && S.tw.ruimte.key === rKey) a.ruimte = S.tw.ruimte.d;
     // veel maten rond een smal vak: de schets iets breder tekenen en dan kleiner in beeld (het kozijn zelf moet minstens ±40 % van de breedte of hoogte krijgen)
     var s, vb, f, fs = [1, 1.15, 1.3, 1.45, 1.6];
     for (var i = 0; i < fs.length; i++) {
@@ -6695,6 +6699,7 @@
       s = kozijnTekening(kv, a); vb = s.viewBox.baseVal;
       if (s._kz.DW >= 0.4 * vb.width || s._kz.DH >= 0.4 * vb.height) break;
     }
+    if (rKey && !a.ruimte) S.tw.ruimte = { key: rKey, d: s._kz.ruimte };
     var sc = Math.min(1, W / vb.width, H / vb.height);
     s.style.width = Math.floor(vb.width * sc) + 'px'; s.style.height = Math.floor(vb.height * sc) + 'px';
     s.setAttribute('preserveAspectRatio', 'xMidYMid meet');
@@ -7291,6 +7296,7 @@
     [].forEach.call(sv.querySelectorAll('[data-ond="' + sel.oid + '"]'), function (x) { x.classList.add('tw-sel'); });
     var s = g.segs.filter(function (x) { return x.id === sel.oid; })[0], o = k.onderdelen.filter(function (x) { return x.id === sel.oid; })[0];
     if (!s || !o || vastOpMaat(k, o)) return;
+    sv.classList.add('stretch');   // 1.2.4a (V1): touch-action none, anders neemt de browser een veeg met de vinger over (pointercancel)
     function px(p) { return [g.X0 + p[0] * g.DW, g.Y0 + p[1] * g.DH]; }
     function norm(q) { return [(q[0] - g.X0) / g.DW, (q[1] - g.Y0) / g.DH]; }
     var ts = s.soort === 'TS', a = px([s.x1, s.y1]), b = px([s.x2, s.y2]), R = g.RN, sleep = null;
@@ -7329,7 +7335,11 @@
       render(true);
     }
     sv.addEventListener('pointerup', klaar);
-    sv.addEventListener('pointercancel', function () { sleep = null; });
+    sv.addEventListener('pointercancel', function () {   // 1.2.4a (V1): afgebroken: geen spooklijn, de greep terug
+      sleep = null;
+      while (laag.lastChild && laag.lastChild !== greep) laag.removeChild(laag.lastChild);
+      greep.setAttribute(ts ? 'cx' : 'cy', (ts ? (a[0] + b[0]) / 2 : (a[1] + b[1]) / 2).toFixed(1));
+    });
   }
   /** Vorm opnieuw: met de vinger de nieuwe omtrek tekenen (over of naast het kozijn). */
   function vormTekenen(sv, kid, zijde) {
