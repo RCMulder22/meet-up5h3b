@@ -18,8 +18,8 @@
   function hoek360(a) { a = a % 360; return a < 0 ? a + 360 : a; }
   function hoek180(a) { a = hoek360(a); return a > 180 ? a - 360 : a; }
 
-  /** Een coordinaat uit de kaart: "52.034443, 5.165515", "52.034443 5.165515", "52,034443; 5,165515" of graden-minuten-seconden
-      (52°02'04.0"N 5°09'55.9"E). Geeft { lat, lon } of null. */
+  /** Een coordinaat uit de kaart: "52.650000, 5.400000", "52.650000 5.400000", "52,650000; 5,400000" of graden-minuten-seconden
+      (52°39'01.0"N 5°24'02.0"E). Geeft { lat, lon } of null. */
   function leesCoord(tekst) {
     var s = String(tekst || '').trim();
     if (!s) return null;
@@ -33,8 +33,8 @@
       var delen;
       if (/\d\.\d/.test(s)) delen = s.split(/[\s,;]+/);   // punt = decimaal; komma, puntkomma of spatie = scheiding
       else if (/;/.test(s)) delen = s.split(/\s*;\s*/).map(function (x) { return x.replace(',', '.'); });
-      else if (/\d,\d+\s*,\s*-?\d/.test(s)) delen = s.split(/,\s+|\s*,\s*(?=-?\d+,\d)/).map(function (x) { return x.replace(',', '.'); });   // 52,03, 5,16
-      else if (/\d,\d+\s+-?\d/.test(s)) delen = s.split(/\s+/).map(function (x) { return x.replace(',', '.'); });   // 52,03 5,16
+      else if (/\d,\d+\s*,\s*-?\d/.test(s)) delen = s.split(/,\s+|\s*,\s*(?=-?\d+,\d)/).map(function (x) { return x.replace(',', '.'); });   // 52,65, 5,40
+      else if (/\d,\d+\s+-?\d/.test(s)) delen = s.split(/\s+/).map(function (x) { return x.replace(',', '.'); });   // 52,65 5,40
       else delen = s.split(/[\s,;]+/);
       delen = delen.filter(function (x) { return x !== ''; });
       if (delen.length !== 2) return null;

@@ -4,7 +4,7 @@
    Een botsing wordt gemeld, nooit stil overschreven. De maatregels staan in maten.js. */
 'use strict';
 (function () {
-  var VERSIE = '1.2.3';
+  var VERSIE = '1.2.3a';
   var V = window.Vorm, O = window.Opmeting, KP = window.Koppel, FA = window.Fase, OPN = window.Opname;
   var KP_KLEUR = '#3f6f8f';   // 1.2.3 (T10): geen paars meer   // 0.8: koppellijnen
   var P0_KLEUR = '#1b7a4a';   // 1.1 (wens 46): de peil-0-lijn van een gevel
@@ -2844,7 +2844,7 @@
       if (m === 'koppel' && o.koppel && o.koppel.plat) tekst = punten.length < 2 ? 'Koppellijn: klik de punten langs de buitenkant van de gevel, van links naar rechts zoals je er van buiten voor staat (' + punten.length + ' gezet).' : 'Nog een punt (knik of boog), of dubbelklik / Enter = klaar (' + punten.length + ' punten). Esc = stoppen.';
       else if (m === 'koppel' && o.koppel) tekst = punten.length ? 'Klik het rechterpunt: de lijn blijft liggend (op de hoogte van het eerste punt).' : 'Koppellijn in de gevel: klik links het punt dat bij het begin van de lijn in de plattegrond hoort, dan rechts. Liggend, bv. op maaiveld of vloer.';
       else if (m === 'nulpunt') tekst = 'Nulpunt: klik het punt in de plattegrond dat (0, 0, 0) wordt.';
-      else if (m === 'kaart') tekst = S.kaartEerste ? 'Op de kaart: klik de tweede hoek (zo ver mogelijk van de eerste) en plak zijn coordinaten.' : 'Op de kaart: klik een hoek van het gebouw en plak daarna zijn coordinaten (bv. 52.034443, 5.165515).';
+      else if (m === 'kaart') tekst = S.kaartEerste ? 'Op de kaart: klik de tweede hoek (zo ver mogelijk van de eerste) en plak zijn coordinaten.' : 'Op de kaart: klik een hoek van het gebouw en plak daarna zijn coordinaten (bv. 52.650000, 5.400000).';
       else if (m === 'peil0') tekst = 'Peil 0: klik in de gevel op de hoogte van peil 0 (bv. bovenkant afgewerkte vloer). Er komt een groene lijn over de hele gevel; die versleep je daarna met Kiezen.';
       if (m === 'kiezen' && o.koppel && o.koppel.bewerk && o.koppel.lijnen.length && !tekst) tekst = 'Gekleurde lijn = koppellijn (de kleur van de gevel): sleep een punt om hem te verleggen, klik het bolletje met het nummer om hem te wijzigen' + (o.koppel.plat ? ', klik ⇄ op de lijn om de kijkrichting te wisselen.' : '.');
       if (m === 'kiezen' && o.koppel && o.koppel.bewerk && !o.koppel.plat && typeof o.koppel.peil0 === 'number' && !(o.keuze || []).length) tekst = (tekst ? tekst + ' ' : '') + 'Groene lijn = peil 0: sleep hem om hem te verleggen.';   // 1.1 (wens 46)
@@ -4345,7 +4345,7 @@
   function kaartPuntDialoog(t, pt) {
     var Gx = window.Geo, k = t.kaart, pend = S.kaartEerste && S.kaartEerste.tid === t.id ? S.kaartEerste : null;
     function r3(x) { return Math.round(x * 1000) / 1000; }
-    var inp = el('input', { type: 'text', placeholder: '52.034443, 5.165515', autocomplete: 'off', spellcheck: 'false', 'data-kaart': 'coord' });
+    var inp = el('input', { type: 'text', placeholder: '52.650000, 5.400000', autocomplete: 'off', spellcheck: 'false', 'data-kaart': 'coord' });
     var noord = el('input', { type: 'text', inputmode: 'decimal', placeholder: 'leeg: ik klik een tweede hoek', 'data-kaart': 'noord' });
     var gelezen = el('p', { class: 'zacht klein', 'data-kaart': 'gelezen' }, '');
     inp.addEventListener('input', function () { var c = Gx.leesCoord(inp.value); gelezen.textContent = c ? 'Gelezen: ' + Gx.coordTekst(c) : inp.value.trim() ? 'Nog geen coordinaat: eerst de breedtegraad, dan de lengtegraad.' : ''; });
@@ -4356,7 +4356,7 @@
       el('p', { class: 'zacht klein' }, 'De app zoekt niets op en stuurt niets weg: alleen deze getallen worden bij de plattegrond bewaard.')];
     dialoog(pend ? 'Op de kaart: tweede hoek' : 'Op de kaart', inhoud, [{ tekst: 'Annuleren' }, { tekst: pend ? 'Opslaan' : 'Verder', klasse: 'hoofd', actie: function () {
       var c = Gx.leesCoord(inp.value);
-      if (!c) throw new Error('Plak de coordinaten zo: 52.034443, 5.165515 (breedtegraad, lengtegraad).');
+      if (!c) throw new Error('Plak de coordinaten zo: 52.650000, 5.400000 (breedtegraad, lengtegraad).');
       var p = { u: r3(pt[0]), v: r3(pt[1]), lat: c.lat, lon: c.lon };
       if (pend) { S.kaartEerste = null; return kaartBewaar(t, { punten: [pend.p, p] }); }
       var n = noord.value.trim().replace(',', '.');
