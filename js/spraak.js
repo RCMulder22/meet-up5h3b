@@ -947,10 +947,73 @@
     return { blok: blok, herkenner: h, tekstvak: tv, ververs: ververs, voorstel: function () { return voorstel; }, toonOpnames: toonOpnames, stop: function () { h.stop(); knop(); } };
   }
 
+
+  // ------------------------------------------------------------------ 11. 1.2.3 (wens 74): live inspreken op het werkvlak
+  /** Een ronde live inspreken. De tekst groeit (tussenresultaten en definitieve stukken); na elke stap een nieuw voorstel.
+      Per veld een voorstel (de maat staat nog niet in het blad): weghalen, veranderen, bij twijfel houden; botst hij met een maat die er al stond,
+      dan kies je welke blijft. opslaan() geeft de regels voor Spraak.overnemen (een stap Terug) en de opname (de tekst).
+      opties = { kozijn(), zijde(), verwacht() } (zoals bij paneel). */
+  function live(opties) {
+    opties = opties || {};
+    function f(x) { return typeof x === 'function' ? x() : x; }
+    var r = { tekst: '', tussen: '', regels: [], stop: false, weg: {}, eigen: {}, keuze: {}, houd: {} };
+    r.alles = function () { return (r.tekst + (r.tussen ? ' ' + r.tussen : '')).trim(); };
+    r.ververs = function () {
+      var v = ontleed(r.alles(), f(opties.kozijn), { zijde: f(opties.zijde) || 'buiten', verwacht: f(opties.verwacht) || null });
+      r.regels = v.regels; r.stop = v.stop; return r;
+    };
+    /** Een stuk gehoorde tekst erbij: definitief = vast in de tekst, anders het lopende tussenresultaat (vervangt het vorige). */
+    r.voeg = function (t, definitief) {
+      t = String(t || '').trim();
+      if (definitief) { if (t) r.tekst = (r.tekst ? r.tekst + ' ' : '') + t; r.tussen = ''; } else r.tussen = t;
+      return r.ververs();
+    };
+    function oud(veld) { var k = f(opties.kozijn); return k ? M.heel(waardeVan(k, veld)) || null : null; }
+    /** De voorstellen per veld (een maat met een veld in het blad; posities van een TS/TO en vullingen niet: die staan in regels()). */
+    r.voorstellen = function () {
+      var per = {}, volg = [];
+      r.regels.forEach(function (g) {
+        if (g.soort !== 'maat' || !g.veld || g.veld.indexOf('positie:') === 0 || !(g.waarde_mm > 0) || /gewist met|later opnieuw ingesproken/.test(g.reden || '')) return;
+        if (!per[g.veld]) volg.push(g.veld);
+        if (!per[g.veld] || g.aan || !per[g.veld].aan) per[g.veld] = g;
+      });
+      return volg.filter(function (s) { return !r.weg[s]; }).map(function (s) {
+        var g = per[s], eigen = r.eigen.hasOwnProperty(s), mm = eigen ? r.eigen[s] : g.waarde_mm, o = oud(s);
+        return { veld: s, label: g.label, mm: mm, oud: o, twijfel: !g.aan && !eigen && !r.houd[s], reden: g.reden || '', botsing: !!o && o !== mm, keuze: r.keuze[s] || '', eigen: eigen, nr: g.nr };
+      });
+    };
+    r.voorstel = function (veld) { return r.voorstellen().filter(function (x) { return x.veld === veld; })[0] || null; };
+    r.weghalen = function (veld) { r.weg[veld] = true; return r; };
+    r.veranderen = function (veld, mm) { mm = Math.round(Number(mm)); if (!(mm > 0)) return false; r.eigen[veld] = mm; delete r.weg[veld]; return true; };
+    r.houden = function (veld) { r.houd[veld] = true; return r; };
+    /** Bij een botsing: 'spraak' (de ingesproken maat) of 'oud' (de maat die er al stond). Zonder veld: voor alle botsingen. */
+    r.kies = function (veld, welke) {
+      if (veld) { r.keuze[veld] = welke; return r; }
+      r.voorstellen().forEach(function (x) { if (x.botsing) r.keuze[x.veld] = welke; });
+      return r;
+    };
+    /** De botsingen die nog een keuze nodig hebben (alleen voorstellen die meegaan: geen twijfel die niet gehouden is). */
+    r.open = function () { return r.voorstellen().filter(function (x) { return x.botsing && !x.twijfel && !x.keuze; }); };
+    /** De regels om over te nemen (aan = gaat het blad in). Een voorstel dat weg is, twijfel die niet gehouden is of 'oud' gekozen: uit. Zelfde maat als er al stond: uit (geen wijziging). */
+    r.opslaan = function () {
+      var vs = {}; r.voorstellen().forEach(function (x) { vs[x.veld] = x; });
+      return r.regels.map(function (g) {
+        var c = {}, y; for (y in g) if (g.hasOwnProperty(y)) c[y] = g[y];
+        if (g.soort === 'maat' && g.veld && g.veld.indexOf('positie:') !== 0) {
+          var x = vs[g.veld];
+          c.aan = !!x && x.nr === g.nr && !x.twijfel && x.keuze !== 'oud' && x.mm !== x.oud;
+          if (x && x.nr === g.nr) c.waarde_mm = x.mm;
+        }
+        return c;
+      });
+    };
+    r.leeg = function () { return !r.alles(); };
+    return r;
+  }
   window.Spraak = {
     VERSIE: VERSIE, VELD: VELD, UITLEG: UITLEG, VOORBEELDEN: VOORBEELDEN, GRENS_AFWIJKING: GRENS_AFWIJKING,
     plat: plat, telwoord: telwoord, ontleed: ontleed, wijzigingen: wijzigingen, overnemen: overnemen, pasToe: pasToe,
     opname: opname, samenvoegen: samenvoegen, controleer: controleer, lijst: lijst,
-    kanHerkennen: function (venster) { return !!herkenningKlasse(venster); }, herkenner: herkenner, paneel: paneel, regelTekst: regelTekst
+    kanHerkennen: function (venster) { return !!herkenningKlasse(venster); }, herkenner: herkenner, paneel: paneel, regelTekst: regelTekst, live: live
   };
 })();

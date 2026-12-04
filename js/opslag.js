@@ -11,7 +11,7 @@
 'use strict';
 (function () {
   var M = window.Maten, V = window.Vorm, O = window.Opmeting, K = window.Koppel, F = window.Fase, OP = window.Opname;
-  var VERSIE = '1.2.1', FORMAAT = 1;
+  var VERSIE = '1.2.2', FORMAAT = 1;
   var KAN = 'KAN', BOUW = 'BOUW';
   var RE_ID = /^[A-Za-z0-9_\-]{6,64}$/;
   var RE_WERK = /^[A-Za-z0-9][A-Za-z0-9\-_.\/ ]{0,29}$/;
@@ -341,10 +341,19 @@
     return bewaar(p).then(function () { return null; });
   }
   /** Een project van dit toestel verwijderen (de tekeningen en foto's blijven in de opslag tot Alles wissen; ze kosten weinig). */
+  /** De bestandsnamen (inhoud-hash + extensie) die in een stuk gegevens voorkomen (tekeningen, foto's, ook die van opnames). */
+  function blobNamen(x) { var s = typeof x === 'string' ? x : JSON.stringify(x || {}), r = {}, m, re = /[0-9a-f]{24,64}\.[a-z0-9]{2,5}/g; while ((m = re.exec(s))) r[m[0]] = true; return r; }
+  /** Een project van dit toestel halen. 1.2.2 (wens 77): ook de bestanden (tekeningen, foto's) die alleen dit project gebruikt;
+      een bestand dat een ander project of de wachtrij nog noemt, blijft staan. Geeft het aantal weggehaalde bestanden. */
   function projectVanToestel(id) {
-    moetProject(id);
+    var p = moetProject(id), eigen = blobNamen(p);
     delete L.projecten[id];
-    return DB.del('kv', 'project:' + id).then(function () { return DB.put('kv', 'projectlijst', Object.keys(L.projecten)); });
+    var ander = blobNamen(L.projecten), los = '';
+    try { for (var i = 0; i < localStorage.length; i++) los += localStorage.getItem(localStorage.key(i)) || ''; } catch (e) { }
+    var nog = blobNamen(los), weg = Object.keys(eigen).filter(function (n) { return !ander[n] && !nog[n]; });
+    return DB.del('kv', 'project:' + id).then(function () { return DB.put('kv', 'projectlijst', Object.keys(L.projecten)); })
+      .then(function () { return Promise.all(weg.map(function (n) { return DB.del('blobs', 'b:' + n).catch(function () { }); })); })
+      .then(function () { return weg.length; });
   }
 
   // ------------------------------------------------------------------ bestanden (tekeningen, foto's) met de inhoud-hash als naam

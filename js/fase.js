@@ -191,10 +191,109 @@
     return { lijst: volg.map(function (id, j) { return { id: id, merk: V.merkNummer(eerste + j), oud: perId[id].merk }; }), blokken: blokken, melding: melding, eerste: eerste };
   }
 
+  // ------------------------------------------------------------------ 1.2.2 wens 58: alle gevels naast elkaar; wens 60: het kleine plattegrondje bij een gevel
+  function gevelNrs(t) {
+    var l = [];
+    if (t.kp && t.kp.nr) l.push(String(t.kp.nr));
+    ((t.kp && t.kp.lijnen) || []).forEach(function (x) { if (x && x.nr) l.push(String(x.nr)); });
+    return l;
+  }
+  /** De volgorde van de gevels voor "naast elkaar": rond het gebouw volgens de koppellijnen in de plattegrond (het eind van de ene lijn = het begin
+      van de volgende, zoals een uitslag), per plattegrond van onder naar boven; gevels zonder koppeling daarna in de volgorde van de lijst.
+      Zonder koppellijnen: de volgorde van de lijst Gevels. Geeft { lijst: [tekening], bron: 'koppeling' | 'lijst' }. */
+  function rondVolgorde(z) {
+    var tek = (z && z.tekeningen) || [];
+    var gev = tek.filter(function (t) { return t && !t.weg && t.gebruik !== 'plattegrond' && !t.los; });
+    var perNr = {};
+    gev.forEach(function (t) { gevelNrs(t).forEach(function (nr) { var s = nr.toLowerCase(); (perNr[s] = perNr[s] || []).indexOf(t) < 0 && perNr[s].push(t); }); });
+    var volg = [], gehad = {};
+    tekVolgorde(z).filter(function (t) { return t.gebruik === 'plattegrond' && !t.weg; }).forEach(function (pt) {
+      var lijnen = ((pt.kp && pt.kp.lijnen) || []).filter(function (l) { return l && l.nr && l.punten && l.punten.length >= 2; });
+      if (!lijnen.length) return;
+      var tol = Math.max(1e-6, 0.02 * Math.hypot(pt.w || 0, pt.h || 0));
+      function a(l) { return l.punten[0]; }
+      function b(l) { return l.punten[l.punten.length - 1]; }
+      var volgende = lijnen.map(function (l, i) {
+        var best = -1, bd = tol;
+        lijnen.forEach(function (m, j) { if (j === i) return; var d = Math.hypot(b(l)[0] - a(m)[0], b(l)[1] - a(m)[1]); if (d <= bd) { bd = d; best = j; } });
+        return best;
+      });
+      var heeftVoor = lijnen.map(function () { return false; });
+      volgende.forEach(function (j) { if (j >= 0) heeftVoor[j] = true; });
+      var opNr = lijnen.map(function (l, i) { return i; }).sort(function (x, y) { return vergelijkNr(lijnen[x].nr, lijnen[y].nr) || x - y; });
+      var bezocht = {}, rij = [];
+      function loop(i) { while (i >= 0 && !bezocht[i]) { bezocht[i] = 1; rij.push(lijnen[i]); i = volgende[i]; } }
+      opNr.forEach(function (i) { if (!heeftVoor[i]) loop(i); });   // eerst de ketens met een begin
+      opNr.forEach(function (i) { loop(i); });                       // dan een rondgang: beginnen bij het laagste nummer
+      rij.forEach(function (l) { (perNr[String(l.nr).toLowerCase()] || []).forEach(function (t) { if (!gehad[t.id]) { gehad[t.id] = 1; volg.push(t); } }); });
+    });
+    var bron = volg.length ? 'koppeling' : 'lijst';
+    gev.forEach(function (t) { if (!gehad[t.id]) volg.push(t); });
+    return { lijst: volg, bron: bron };
+  }
+  /** De bladen naast elkaar, in mm: per gevel de schaal (eigen schaal, anders uit de koppeling, anders zo breed als de middelste gevel),
+      de plek (x0 links, y0 boven; y omlaag) en de maat (w, h). Een gekoppelde gevel staat op zijn echte hoogte (peil), een andere met de onderkant op 0.
+      Tussen de bladen een vaste ruimte. Geeft { bladen, tussen, rand, kader: [x0, y0, x1, y1] }. */
+  function naastBladen(lijst, model) {
+    var bladen = lijst.map(function (t) {
+      var P = null;
+      if (model) model.gevels.forEach(function (g) { if (!P && g.P && g.P.tg && g.P.tg.id === t.id) P = g.P; });
+      var b = { t: t, P: P, fx: 0, fy: 0, geschat: false };
+      if (t.schaal && t.schaal.x > 0 && t.schaal.y > 0) { b.fx = t.schaal.x; b.fy = t.schaal.y; }
+      else if (P && Math.abs(P.du) > 1e-9 && P.L > 0) { b.fx = P.L / Math.abs(P.du); b.fy = P.sy > 0 ? P.sy : b.fx; }
+      return b;
+    });
+    function midden(l) { l = l.slice().sort(function (x, y) { return x - y; }); return l.length ? l[Math.floor(l.length / 2)] : 0; }
+    var midW = midden(bladen.filter(function (b) { return b.fx > 0; }).map(function (b) { return b.t.w * b.fx; })) || 10000;
+    bladen.forEach(function (b) {
+      if (!(b.fx > 0)) { b.fx = midW / (b.t.w || 1); b.fy = b.fx * V().ky(b.t); b.geschat = true; }
+      b.w = (b.t.w || 1) * b.fx; b.h = (b.t.h || 1) * b.fy;
+    });
+    var tussen = Math.max(800, Math.min(4000, (midden(bladen.map(function (b) { return b.w; })) || 10000) * 0.1)), rand = tussen * 0.3;
+    var x = 0, k = [Infinity, Infinity, -Infinity, -Infinity];
+    bladen.forEach(function (b) {
+      var boven = b.P && !b.geschat ? (b.P.peil || 0) + (b.P.v0 || 0) * b.fy : b.h;   // de z van de bovenkant van het blad
+      b.x0 = x; b.y0 = -boven;
+      x += b.w + tussen;
+      k[0] = Math.min(k[0], b.x0 - rand); k[1] = Math.min(k[1], b.y0 - rand); k[2] = Math.max(k[2], b.x0 + b.w + rand); k[3] = Math.max(k[3], b.y0 + b.h + rand);
+    });
+    if (!bladen.length) k = [0, 0, 1, 1];
+    return { bladen: bladen, tussen: tussen, rand: rand, kader: k };
+  }
+  /** Het kleine plattegrondje bij een gevel (wens 60), in mm met y omhoog: de koppellijnen van de plattegrond(en) waar deze gevel aan hangt (grijs),
+      de lijn(en) van deze gevel (eigen) en een pijl van buiten naar het midden van de langste lijn ervan. Niet gekoppeld: null. */
+  function miniPlat(model, tid) {
+    if (!model || !model.gevels) return null;
+    var eigen = model.gevels.filter(function (g) { return g.P && g.P.tg && g.P.tg.id === tid && g.P.pts && g.P.pts.length >= 2; });
+    if (!eigen.length) return null;
+    var plat = {}, n0 = model.n0 || [0, 0], grijs = [];
+    eigen.forEach(function (g) { if (g.P.tp) plat[g.P.tp.id] = 1; });
+    (model.vloeren || []).forEach(function (v) {
+      if (!plat[v.t.id] || !v.sp) return;
+      ((v.t.kp && v.t.kp.lijnen) || []).forEach(function (l) { if (l && l.punten && l.punten.length >= 2) grijs.push(l.punten.map(function (q) { return [(q[0] - n0[0]) * v.sp.x, (n0[1] - q[1]) * v.sp.y]; })); });
+    });
+    if (!grijs.length) model.gevels.forEach(function (g) { if (g.P && g.P.tp && plat[g.P.tp.id] && g.P.pts) grijs.push(g.P.pts.map(function (q) { return [q[0], q[1]]; })); });
+    var lijnen = eigen.map(function (g) { return g.P.pts.map(function (q) { return [q[0], q[1]]; }); });
+    // de pijl: het midden (op lengte) van de langste eigen lijn, naar binnen; buiten = rechts van de looprichting
+    var lang = null, L = -1;
+    lijnen.forEach(function (pts) { var s = 0; for (var i = 1; i < pts.length; i++) s += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); if (s > L) { L = s; lang = pts; } });
+    var half = L / 2, p = lang[0], n = [0, -1];
+    for (var i = 1; i < lang.length; i++) {
+      var A = lang[i - 1], B = lang[i], d = Math.hypot(B[0] - A[0], B[1] - A[1]);
+      if (d < 1e-9) continue;
+      if (half <= d || i === lang.length - 1) { var f = Math.min(1, half / d); p = [A[0] + (B[0] - A[0]) * f, A[1] + (B[1] - A[1]) * f]; n = [(B[1] - A[1]) / d, -(B[0] - A[0]) / d]; break; }
+      half -= d;
+    }
+    var k = [Infinity, Infinity, -Infinity, -Infinity];
+    grijs.concat(lijnen).forEach(function (pts) { pts.forEach(function (q) { k[0] = Math.min(k[0], q[0]); k[1] = Math.min(k[1], q[1]); k[2] = Math.max(k[2], q[0]); k[3] = Math.max(k[3], q[1]); }); });
+    return { grijs: grijs, eigen: lijnen, pijl: { p: p, n: n }, kader: k };
+  }
+
   window.Fase = {
     PALET: PALET, KLEURNAAM: KLEURNAAM, GRIJS: GRIJS, GEEN: GEEN, MAX_FASES: MAX_FASES,
     controleerLijst: controleerLijst, controleerVlakken: controleerVlakken, oppervlak: oppervlak, binnen: binnen, tekstKleur: tekstKleur,
     midden: midden, bepaal: bepaal, tel: tel, knip: knip,
-    merkPlan: merkPlan, tekVolgorde: tekVolgorde, vergelijkNr: vergelijkNr   // 1.0 wens 43
+    merkPlan: merkPlan, tekVolgorde: tekVolgorde, vergelijkNr: vergelijkNr,   // 1.0 wens 43
+    rondVolgorde: rondVolgorde, naastBladen: naastBladen, miniPlat: miniPlat   // 1.2.2 wens 58 en 60
   };
 })();

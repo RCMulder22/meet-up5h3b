@@ -1093,6 +1093,15 @@ body.tw-bouw .knop.klein { min-height: 44px; }
 .kz-tek .mvak.wv.afw-let:not(.bewerk) .mvak-t { fill: var(--wv-let); }
 .kz-tek .mvak.wv.afw-fout:not(.bewerk) .mvak-r { fill: var(--wv-fout-bg); stroke: var(--wv-fout); stroke-width: 2.6; }
 .kz-tek .mvak.wv.afw-fout:not(.bewerk) .mvak-t { fill: var(--wv-fout); }
+/* 1.2.2 (wens 70): de maatvakjes in de schets: de kleur van het vakje blijft (geel = open, oranje/rood = afwijking, rood rand = aan de beurt, lichtblauw = ingevuld),
+   de tekst ALTIJD zwart, in licht en donker; de vakjes zelf licht, zodat zwart minstens 7 : 1 haalt */
+.kz-tek .mvak.wv .mvak-r { fill: #e6eef7; }
+.kz-tek .mvak.wv.leeg .mvak-r { fill: #f2f2f2; }
+.kz-tek .mvak.wv.leeg.nodig .mvak-r { fill: #ffe066; }
+.kz-tek .mvak.wv.afw-let:not(.bewerk) .mvak-r { fill: #ffd29e; }
+.kz-tek .mvak.wv.afw-fout:not(.bewerk) .mvak-r { fill: #ffc4cb; }
+.kz-tek .mvak.wv.bewerk .mvak-r { fill: #ffd6db; stroke: var(--wv-actief); stroke-width: 3; }
+.kz-tek .mvak.wv .mvak-t, .kz-tek .mvak.wv.afw-let .mvak-t, .kz-tek .mvak.wv.afw-fout .mvak-t, .kz-tek .mvak.wv.bewerk .mvak-t { fill: #111111 !important; font-weight: 800; }
 .tw-ctrlvak { border-radius: 8px; padding: 8px 10px; margin: 8px 0; font-size: 14px; background: var(--wv-let-bg); color: var(--wv-let); }
 .tw-ctrlvak.fout { background: var(--wv-fout-bg); color: var(--wv-fout); }
 .tw-ctrlvak > div { margin-top: 3px; }
@@ -1109,3 +1118,52 @@ body.tw-bouw .knop.klein { min-height: 44px; }
 .tw-vel .spraak-vak > h2 { display: none; }
 .tw-vel .foto-knoppen { display: none; }
 .tw-kzrij.verborgen { display: none !important; }   /* 1.2.1 (B20): zoeken op merk */
+
+/* 1.2.2 wens 58: alle gevels naast elkaar; wens 60: het plattegrondje onderin een gevel */
+.tek-links-kop .knoppen-klein { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.naast-doek canvas { cursor: grab; }
+.naast-balk .naast-uitleg { flex: 1 1 200px; }
+.naast-los { display: flex; flex-direction: column; height: calc(100vh - 150px); min-height: 360px; }
+.naast-los .tek-midden { flex: 1 1 auto; min-height: 0; }
+body.tw-bouw .naast-los { height: calc(100vh - 56px); height: calc(100dvh - 56px); }
+.mini-plat { position: absolute; left: 10px; bottom: 58px; background: var(--vlak); border: 1px solid var(--lijn); border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,.12); pointer-events: none; opacity: .95; }
+.mini-plat.bouw, .mini-plat.tel { bottom: 10px; }
+@media (max-width: 760px) {
+  .naast-los .tek-midden .tek-doek { height: auto; flex: 1 1 auto; }
+  .tek-vak.naast-scherm .tek-midden .tek-doek { height: 62vh; }
+}
+@media print { .mini-plat { display: none !important; } }
+/* 1.2.2 wens 62: de projecttabs op een vaste plek (sticky onder de kop), met de terugknop ervoor */
+.proj-kop-vak.vast { position: sticky; top: var(--vast-top, 0px); z-index: 18; max-width: none; margin: 0; padding: 6px 32px 0; background: var(--bg); border-bottom: 1px solid var(--lijn); }
+.proj-kop-vak.vast .vast-binnen { max-width: 1400px; margin: 0 auto; display: flex; align-items: center; gap: 14px; }
+.proj-kop-vak.vast .proj-kop { flex: 1 1 auto; min-width: 0; margin: 0; border-bottom: 0; }
+.proj-kop-vak.vast .terug-vast { flex: none; white-space: nowrap; }
+.proj-kop-vak.vast .terug-vast.leeg { visibility: hidden; }
+.alle-balk { top: var(--vast-top2, 122px); }
+.proj-kop-vak.vast .proj-delen { display: none; }   /* Project delen staat al in de balk erboven */
+@media (min-width: 761px) {   /* een regel, altijd even hoog: een lange projectnaam wordt ingekort */
+  .proj-kop-vak.vast .proj-kop { flex-wrap: nowrap; }
+  .proj-kop-vak.vast .proj-naam { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; }
+  .proj-kop-vak.vast .proj-naam h1 { min-width: 0; flex-wrap: nowrap; white-space: nowrap; overflow: hidden; margin: 0; }
+  .proj-kop-vak.vast .proj-titel { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .proj-kop-vak.vast .proj-naam h1 .fase { flex: none; }
+  .proj-kop-vak.vast .proj-naam .telling { flex: none; white-space: nowrap; }
+  .proj-kop-vak.vast .proj-tabs { flex: none; }
+}
+@media (max-width: 760px) {
+  .proj-kop-vak.vast { padding: 6px 12px 0; }
+  .proj-kop-vak.vast .vast-binnen { flex-wrap: wrap; gap: 6px; }
+}
+/* 1.2.2 (wens 72): een melding in het werkvlak staat klein in de regel onder de schets, niet eroverheen */
+.tw-cap.tw-melding { color: var(--tekst); font-weight: 600; white-space: normal; max-height: 2.7em; background: var(--wv-paneel); border-radius: 6px; padding: 1px 6px; }
+.tw-cap.tw-melding.fout { color: var(--wv-fout); font-weight: 700; }
+/* 1.2.2 (wens 75): de pc op Bouw krijgt het werkvlak van de telefoon, in een kolom in het midden (volle hoogte); dezelfde knoppen en werking */
+@media (min-width: 761px) and (min-height: 501px) {
+  body.tw-blad #app { align-items: center; background: var(--bg); }
+  body.tw-blad .tw-scherm { width: 100%; max-width: 520px; border-left: 1px solid var(--lijn); border-right: 1px solid var(--lijn); background: var(--vlak); }
+  body.tw-blad #meldingen { left: 50%; transform: translateX(-50%); width: 480px; }
+}
+/* 1.2.2 (wens 77): Archiveren links in het venster Project wijzigen; het archief onderaan de projectlijst */
+.dialoog .knoppen .links { margin-right: auto; }
+.archief-vak { margin-top: 18px; }
+.archief-vak summary { cursor: pointer; padding: 6px 0; }

@@ -684,6 +684,129 @@
     return [Math.round(F.L * Math.hypot(F.u[0] * s.x, F.u[1] * s.y)), Math.round(F.D * Math.hypot(F.n[0] * s.x, F.n[1] * s.y))];
   }
 
+  // ------------------------------------------------------------------ 1.2.3 (wens 73): Vorm opnieuw tekenen: een getekende omtrek herkennen en netjes maken
+  /** Snijpunt van de stukken a-b en c-d, of null. */
+  function snijStuk(a, b, c, d) {
+    var r = [b[0] - a[0], b[1] - a[1]], s = [d[0] - c[0], d[1] - c[1]], den = r[0] * s[1] - r[1] * s[0];
+    if (Math.abs(den) < 1e-12) return null;
+    var t = ((c[0] - a[0]) * s[1] - (c[1] - a[1]) * s[0]) / den, u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den;
+    return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [a[0] + t * r[0], a[1] + t * r[1], t] : null;
+  }
+  /** Douglas-Peucker op een open lijn: de indexen die blijven. */
+  function dpIdx(p, i, j, tol, uit) {
+    var a = p[i], b = p[j], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1e-9, best = -1, bd = tol;
+    for (var k = i + 1; k < j; k++) {
+      var d = Math.abs((b[0] - a[0]) * (a[1] - p[k][1]) - (a[0] - p[k][0]) * (b[1] - a[1])) / L;
+      if (d > bd) { bd = d; best = k; }
+    }
+    if (best < 0) return;
+    dpIdx(p, i, best, tol, uit); uit.push(best); dpIdx(p, best, j, tol, uit);
+  }
+  /** De pijl (naar buiten positief) van de punten tussen a en b, gezien van het midden c van de vorm. */
+  function pijlVan(pts, a, b, c) {
+    var L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1e-9, n = [-(b[1] - a[1]) / L, (b[0] - a[0]) / L], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    if (n[0] * (m[0] - c[0]) + n[1] * (m[1] - c[1]) < 0) n = [-n[0], -n[1]];
+    var best = 0;
+    pts.forEach(function (p) {
+      var t = ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / (L * L);
+      if (t < 0.2 || t > 0.8) return;
+      var d = (p[0] - a[0]) * n[0] + (p[1] - a[1]) * n[1];
+      if (Math.abs(d) > Math.abs(best)) best = d;
+    });
+    return best;
+  }
+  /** Een met de vinger getekende omtrek (punten, y omlaag) herkennen: sluiten (kruisend of dicht bij elkaar), vereenvoudigen tot rechte stukken,
+      liggend/staand vastklikken (binnen 10 graden; de zijkanten van een boog binnen 20), hoeken samenvoegen, een vloeiend stuk = boog (symmetrisch),
+      op de randen van het oude kader vastklikken. opt: { oud: [x1, y1, x2, y2] } (het bestaande kozijn, in dezelfde maat).
+      Geeft { hoeken, bogen } (zoals geo) of { fout: tekst }. */
+  function herkenVorm(ruw, opt) {
+    opt = opt || {};
+    var p = [];
+    (ruw || []).forEach(function (q) { var x = Number(q[0]), y = Number(q[1]); if (!isFinite(x) || !isFinite(y)) return; var l = p[p.length - 1]; if (!l || Math.hypot(x - l[0], y - l[1]) > 1e-6) p.push([x, y]); });
+    if (p.length < 6) return { fout: 'Teken de hele omtrek van het kozijn.' };
+    var K = kader(p), S = Math.hypot(K[2] - K[0], K[3] - K[1]);
+    if (S <= 0) return { fout: 'Teken de hele omtrek van het kozijn.' };
+    // 1. sluiten: een kruising van het eind met het begin (uitstekende einden eraf), anders begin en eind dicht bij elkaar
+    var n = p.length, ring = null, i, j;
+    for (j = n - 2; j > n * 0.75 && !ring; j--) for (i = 0; i < n * 0.25 && i < j - 2 && !ring; i++) {   // alleen het begin tegen het eind (geen lusjes onderweg)
+      var x = snijStuk(p[i], p[i + 1], p[j], p[j + 1]);
+      if (x) ring = [[x[0], x[1]]].concat(p.slice(i + 1, j + 1));
+    }
+    if (!ring) {
+      if (Math.hypot(p[0][0] - p[n - 1][0], p[0][1] - p[n - 1][1]) > 0.25 * S) return { fout: 'De omtrek is niet rond: laat het eind bij het begin uitkomen.' };
+      ring = p.slice();
+    }
+    if (ring.length < 5) return { fout: 'Teken de hele omtrek van het kozijn.' };
+    K = kader(ring); S = Math.hypot(K[2] - K[0], K[3] - K[1]);
+    var c = [(K[0] + K[2]) / 2, (K[1] + K[3]) / 2];
+    // 2. vereenvoudigen: begin bij het punt het verst van het midden (een hoek), Douglas-Peucker met 3,5 % van de diagonaal
+    var st = 0, sd = -1;
+    ring.forEach(function (q, k) { var d = Math.hypot(q[0] - c[0], q[1] - c[1]); if (d > sd) { sd = d; st = k; } });
+    var r2 = ring.slice(st).concat(ring.slice(0, st)); r2.push(r2[0]);
+    var ver = 0, vd = -1; r2.forEach(function (q, k) { var d = Math.hypot(q[0] - r2[0][0], q[1] - r2[0][1]); if (d > vd) { vd = d; ver = k; } });   // een gesloten lijn: in twee helften
+    var idx = [0]; dpIdx(r2, 0, ver, 0.035 * S, idx); idx.push(ver); dpIdx(r2, ver, r2.length - 1, 0.035 * S, idx); idx.push(r2.length - 1);
+    var hk = idx.slice(0, -1).map(function (k) { return { i: k, p: r2[k] }; });
+    if (hk.length < 3) return { fout: 'Teken de hele omtrek van het kozijn.' };
+    // 3. de draai bij elke hoek: vanaf 65 graden een echte hoek; een reeks kleinere draaien dezelfde kant op = een vloeiend stuk (boog) tussen de eerste en de laatste;
+    //    een losse kleine knik = wiebel (eruit)
+    function draai(a, b, d) { var u = [b[0] - a[0], b[1] - a[1]], v = [d[0] - b[0], d[1] - b[1]]; return Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]) * 180 / Math.PI; }
+    var m = hk.length, dr = hk.map(function (q, k) { return draai(hk[(k - 1 + m) % m].p, q.p, hk[(k + 1) % m].p); });
+    var hoek = dr.map(function (d) { return Math.abs(d) >= 65; });
+    if (!hoek.some(function (x) { return x; })) return { fout: 'Geen hoeken herkend. Rond of ovaal: teken met Rond kozijn in de gevel.' };
+    var start = hoek.indexOf(true), knopen = [];   // knopen: { k (index in hk), boogNaar (de rand naar de volgende knoop is een boog) }
+    for (var s2 = 0; s2 < m; s2++) {
+      var k0 = (start + s2) % m;
+      if (hoek[k0]) { knopen.push({ k: k0 }); continue; }
+      var run = [k0];   // de reeks kleine draaien vanaf hier
+      while (s2 + 1 < m && !hoek[(start + s2 + 1) % m] && Math.sign(dr[(start + s2 + 1) % m]) === Math.sign(dr[k0])) { s2++; run.push((start + s2) % m); }
+      var som = run.reduce(function (a2, x) { return a2 + dr[x]; }, 0);
+      if (run.length >= 2 && Math.abs(som) >= 35) { knopen.push({ k: run[0], boogNaar: true }); knopen.push({ k: run[run.length - 1] }); }
+      else if (run.length === 1 && Math.abs(som) >= 25) knopen.push({ k: run[0] });
+    }
+    var randen = knopen.map(function (kn, t) {
+      var kn2 = knopen[(t + 1) % knopen.length], a = hk[kn.k], b = hk[kn2.k], van = a.i, tot = b.i > a.i ? b.i : b.i + r2.length - 1, punten = [];
+      for (var z = van; z <= tot; z++) punten.push(r2[z % (r2.length - 1)]);
+      var L = Math.hypot(b.p[0] - a.p[0], b.p[1] - a.p[1]), pl = kn.boogNaar ? pijlVan(punten, a.p, b.p, c) : 0;
+      if (Math.abs(pl) > 0.5 * L) pl = 0.5 * L * Math.sign(pl);   // hooguit een rondboog (een halve cirkel); hoger zou buiten de stijlen uitsteken
+      return { p: [a.p[0], a.p[1]], q: b.p, pijl: kn.boogNaar && Math.abs(pl) > 0.08 * L ? pl : 0 };
+    });
+    var l = randen.map(function (rd) { return { p: [rd.p[0], rd.p[1]], b: rd.pijl }; });
+    // 5. liggend en staand vastklikken (een boog: zijn koorde, tot 12 graden); de zijkanten naast een boog ruimer (20 graden), anders 12
+    function vastklikken() {
+      var nb = l.length;
+      for (var ronde = 0; ronde < 3; ronde++) for (var e = 0; e < nb; e++) {
+        var a = l[e].p, b = l[(e + 1) % nb].p, g = ((Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI % 180) + 180) % 180, naastBoog = l[(e - 1 + nb) % nb].b || l[(e + 1) % nb].b;
+        var tolH = 12, tolV = naastBoog ? 20 : 12;
+        if (g <= tolH || g >= 180 - tolH) { var y = (a[1] + b[1]) / 2; a[1] = y; b[1] = y; }
+        else if (Math.abs(g - 90) <= tolV) { var xx = (a[0] + b[0]) / 2; a[0] = xx; b[0] = xx; }
+      }
+    }
+    vastklikken();
+    // 6. op het oude kader vastklikken (binnen 5 % van de diagonaal)
+    if (opt.oud) {
+      var O = opt.oud, tk = 0.05 * S;
+      l.forEach(function (x) {
+        [O[0], O[2]].forEach(function (w) { if (Math.abs(x.p[0] - w) <= tk) x.p[0] = w; });
+        [O[1], O[3]].forEach(function (w) { if (Math.abs(x.p[1] - w) <= tk) x.p[1] = w; });
+      });
+    }
+    // 7. hoeken samenvoegen: korte randen en punten op een rechte lijn eruit (een boog blijft); daarna nog een keer vastklikken
+    var weer = true;
+    while (weer && l.length > 3) {
+      weer = false;
+      for (var w = 0; w < l.length; w++) {
+        var N = l.length, A = l[(w - 1 + N) % N], B = l[w], C = l[(w + 1) % N];
+        if (Math.hypot(A.p[0] - B.p[0], A.p[1] - B.p[1]) <= 0.04 * S && !A.b) { A.b = B.b; l.splice(w, 1); weer = true; break; }
+        var kr = (B.p[0] - A.p[0]) * (C.p[1] - A.p[1]) - (B.p[1] - A.p[1]) * (C.p[0] - A.p[0]), LL = Math.hypot(C.p[0] - A.p[0], C.p[1] - A.p[1]) || 1;
+        if (!A.b && !B.b && Math.abs(kr) / LL <= 0.02 * S) { l.splice(w, 1); weer = true; break; }
+      }
+    }
+    if (l.length < 3) return { fout: 'Teken de hele omtrek van het kozijn.' };
+    vastklikken();
+    var bo = {};
+    l.forEach(function (x, k) { if (!x.b) return; var q = l[(k + 1) % l.length].p, c2 = Math.hypot(q[0] - x.p[0], q[1] - x.p[1]); bo[k] = Math.max(-c2 / 2, Math.min(c2 / 2, x.b)); });   // hooguit een rondboog
+    return { hoeken: l.map(function (x) { return [x.p[0], x.p[1]]; }), bogen: bo };
+  }
   window.Vorm = {
     ROEDESOORTEN: ROEDESOORTEN, MAX_ROEDEN: MAX_ROEDEN, telRoeden: telRoeden, roedenVan: roedenVan, roedePlekken: roedePlekken, roedeLijnen: roedeLijnen, nieuweRoede: nieuweRoede,
     ROOSTERPLEKKEN: ROOSTERPLEKKEN, ROOSTERNAAM: ROOSTERNAAM, roosterVak: roosterVak,
@@ -696,6 +819,6 @@
     kader: kader, inVeelhoek: inVeelhoek, snijV: snijV, snijU: snijU, isRechthoek: isRechthoek, normaal: normaal,
     boogPunten: boogPunten, omtrek: omtrek, vormNaam: vormNaam, romp: romp, rompVak: rompVak, geoVan: geoVan, bovenBoog: bovenBoog, verschuif: verschuif, controleerGeo: controleerGeo,
     xVan: xVan, yVan: yVan, lijnen: lijnen, vakken: vakken, vakBij: vakBij, nieuweLijn: nieuweLijn, vulTeken: vulTeken, indeling: indeling, rompPlek: rompPlek,
-    kolomVolgorde: kolomVolgorde, merkNummer: merkNummer, ky: ky, echteMaat: echteMaat, nieuweSchaal: nieuweSchaal
+    kolomVolgorde: kolomVolgorde, merkNummer: merkNummer, ky: ky, echteMaat: echteMaat, nieuweSchaal: nieuweSchaal, herkenVorm: herkenVorm
   };
 })();
